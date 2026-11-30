@@ -241,6 +241,8 @@ describe('free-text scrub is linear on hostile input (Ryan final check of 18f13a
     surveys: '/survey/'.repeat(N / 8),
     dots: 'a.'.repeat(N / 2),
     hyphens: '-'.repeat(N),
+    encodedAts: 'x%40'.repeat(N / 4),
+    encodedEmails: 'a%40b.c '.repeat(N / 8),
   };
   for (const [name, text] of Object.entries(hostile)) {
     it(`${name} x100K finishes well under 200 ms`, () => {
@@ -310,7 +312,7 @@ describe('secrets straddling the length cut never leave a fragment (security rev
   }
 
   it('the larger raw limit stays linear (hostile shapes at RAW_SCRUB_LIMIT < 200 ms)', () => {
-    for (const unit of ['a', '1', 'a@', 'Ab1-', '/a', 'a.', '-', 'x ']) {
+    for (const unit of ['a', '1', 'a@', 'Ab1-', '/a', 'a.', '-', 'x ', 'x%40', 'a%40b.c ']) {
       const t = performance.now();
       scrubText(unit.repeat(RAW_SCRUB_LIMIT / unit.length));
       expect(performance.now() - t).toBeLessThan(200);
@@ -437,5 +439,24 @@ describe('Graph mailbox in breadcrumb URLs (ADR-0022 Am.2, GlitchTip issue 12078
     expect(scrubText(`failed for ${encodeURIComponent(MAILBOX)} today`)).toBe(
       'failed for [email] today',
     );
+  });
+
+  it('scrubUrl stays linear on hostile 100 KB paths', () => {
+    for (const unit of ['/x%40', '/1', '/Ab1-', '%', '/a@b.c']) {
+      const t = performance.now();
+      scrubUrl(unit.repeat(Math.floor(100_000 / unit.length)));
+      expect(performance.now() - t).toBeLessThan(200);
+    }
+  });
+
+  it('percent-encoded rule stays linear (security scan 2026-11-30)', () => {
+    for (const [input, budget] of [
+      ['x%40'.repeat(8192), 50], // 32 KB worst case
+      ['x%40'.repeat(25_600), 200], // 100 KB
+    ] as const) {
+      const t = performance.now();
+      scrubText(input);
+      expect(performance.now() - t).toBeLessThan(budget);
+    }
   });
 });

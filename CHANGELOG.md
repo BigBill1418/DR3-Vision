@@ -17,7 +17,8 @@ entries were briefly headed 2026-08-11 for exactly this reason; corrected
   same rule covers breadcrumb `url`/`from`/`to`, `request.url`, URLs in free text and the transaction name.
   Stack frames keep the old rule so chunk names stay readable.
 - Breadcrumb data keeps only string/number values for its allowlisted keys; a percent-encoded address in free
-  text is masked as `[email]`.
+  text is masked as `[email]` (each `%40` token decoded once, then the linear `@` rule; a direct `%40` regex
+  was quadratic and was replaced before merge; hostile-input timing tests at 32 KB and 100 KB).
 - Tests: the exact Graph delta path (plain, `%40`, with `$deltatoken`), via beforeBreadcrumb and beforeSend,
   request.url, transaction, userinfo, non-string values.
 - The 51 leaked events are deleted from GlitchTip by explicit id once this is live (OPEN-ITEMS 0.NH NH-2).

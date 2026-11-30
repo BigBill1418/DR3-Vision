@@ -180,16 +180,32 @@ function scrubBody(text: string): string {
   // glued to letters (`pin1234`, `x1234y`) is still masked.
   return (
     tokenless
-      // The lookbehind anchors each attempt at a word start (start, space or @):
-      // without it the engine retried from every character of a long run (O(n²)).
-      .replace(/(?<![^\s@])[^\s@]+@[^\s@]+\.[^\s@]+/g, '[email]')
-      .replace(/(?<![^\s%])[^\s@%]+%40[^\s@]+\.[^\s@]+/gi, '[email]')
+      .replace(EMAIL_IN_TEXT, '[email]')
+      // Percent-encoded addresses (`name%40host.tld`, ADR-0022 Am.2): decode each
+      // such whitespace token ONCE and apply the same linear rule. A regex that
+      // matched `%40` directly was quadratic on `'x%40'.repeat(n)` (security scan).
+      .replace(/(?<!\S)\S*%40\S*/gi, maskEncodedEmail)
       .split(UUID_IN_TEXT)
       .map((part, i) =>
         i % 2 ? part : part.replace(/(?<!\p{N})\p{Nd}{4,6}(?!\p{N})/gu, '[digits]'),
       )
       .join('')
   );
+}
+
+// The lookbehind anchors each attempt at a word start (start, space or @):
+// without it the engine retried from every character of a long run (O(n²)).
+const EMAIL_IN_TEXT = /(?<![^\s@])[^\s@]+@[^\s@]+\.[^\s@]+/g;
+
+function maskEncodedEmail(token: string): string {
+  let decoded: string;
+  try {
+    decoded = decodeURIComponent(token);
+  } catch {
+    decoded = token.replace(/%40/gi, '@');
+  }
+  const masked = decoded.replace(EMAIL_IN_TEXT, '[email]');
+  return masked === decoded ? token : masked;
 }
 
 const UUID_IN_TEXT = /([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/i;
