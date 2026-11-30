@@ -443,7 +443,7 @@ build-time too and is still not passed as a build arg, so browser stack traces s
 
 ## Amendment 2 — 2026-11-30: request URLs and transaction names are scrubbed fail-closed
 
-**Status:** Accepted (this PR).
+**Status:** Accepted (#327 `f9a6b3b`, live 2026-11-30 1:39 PM PST; sentinel proven in project 26).
 
 **What was wrong.** GlitchTip issues 12078 and 12082 (project 26) stored 51 server events whose breadcrumb
 `data.url` held a Microsoft Graph path `/v1.0/users/<mailbox>/mailFolders('inbox')/messages/delta` with a staff
@@ -464,8 +464,8 @@ identifies the actor. Stack-frame `abs_path`/`filename` keep the old code-path r
 hashes stay symbolicatable. Breadcrumb `data` keeps only allowlisted keys with string or number values;
 an object under `url` or `method` is dropped. Free text also masks a percent-encoded address as `[email]`.
 
-**Cleanup.** The 51 stored events holding a mailbox are deleted by explicit id once the fix is proven live
-(GlitchTip DB on BOS); both issues keep their other events. OPEN-ITEMS 0.NH NH-2 records it.
+**Cleanup.** After the live proof, the 52 stored events holding a mailbox (one more arrived from `d3403e0` before
+the deploy) were deleted by explicit id; both issues keep their other events. OPEN-ITEMS 0.NH NH-2.
 
 ## References
 
