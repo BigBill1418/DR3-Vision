@@ -36,6 +36,8 @@
 // that re-fires) does not double-transition — once a period is in
 // `pending_signatures` it no longer matches.
 
+// ADR-0146 — failures reach GlitchTip project 26 (no-op without GLITCHTIP_DSN).
+import { reportCronFailure, reportCronSuccess } from './cron-observability.mjs';
 const BASE = process.env.INTERNAL_BASE_URL ?? 'http://127.0.0.1:3000';
 const TOKEN = process.env.INTERNAL_CRON_TOKEN ?? '';
 
@@ -190,6 +192,7 @@ async function runCloseWithSameDayRetry() {
       logTs(`close run complete (attempt ${attempt}/${CLOSE_MAX_ATTEMPTS}): ${text}`);
       return;
     } catch (err) {
+      void reportCronFailure(err);
       if (attempt === CLOSE_MAX_ATTEMPTS) {
         logTs(
           `close run FAILED after ${CLOSE_MAX_ATTEMPTS} attempts — GIVING UP until tomorrow's ` +

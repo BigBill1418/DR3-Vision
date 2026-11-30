@@ -19,6 +19,8 @@
 // It runs regardless of webhook health, by design. It never checks whether
 // subscriptions exist and never skips because a notification arrived recently.
 
+// ADR-0146 — failures reach GlitchTip project 26 (no-op without GLITCHTIP_DSN).
+import { reportCronFailure, reportCronSuccess } from './cron-observability.mjs';
 const BASE = process.env.INTERNAL_BASE_URL ?? 'http://127.0.0.1:3000';
 const TOKEN = process.env.INTERNAL_CRON_TOKEN ?? '';
 
@@ -83,8 +85,10 @@ async function main() {
     try {
       const text = await runFireOnce();
       logTs(`sweep complete: ${text}`);
+      void reportCronSuccess();
       await sleep(INTERVAL_MS);
     } catch (err) {
+      void reportCronFailure(err);
       // Non-fatal: the app may be restarting or mid-deploy. The route itself
       // records and pages a genuine sweep failure, so this only backs off.
       logTs(`sweep POST failed (non-fatal, retrying): ${err?.message ?? err}`);
@@ -107,8 +111,9 @@ function setupShutdown() {
 const isEntrypoint =
   process.argv[1] && import.meta.url === `file://${process.argv[1].replace(/\\/g, '/')}`;
 if (isEntrypoint) {
-  main().catch((err) => {
+  main().catch(async (err) => {
     console.error('doc-ingest-sweep-cron: fatal', err);
+    await reportCronFailure(err, 'fatal');
     process.exit(1);
   });
 }

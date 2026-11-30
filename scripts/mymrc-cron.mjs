@@ -17,6 +17,8 @@
 // immediately so a fresh container deploy populates the queue
 // promptly without waiting up to 60 minutes.
 
+// ADR-0146 — failures reach GlitchTip project 26 (no-op without GLITCHTIP_DSN).
+import { reportCronFailure, reportCronSuccess } from './cron-observability.mjs';
 import { spawn } from 'node:child_process';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -70,9 +72,13 @@ function runScrapeOnce() {
     } else {
       logTs(`scrape exit code ${code ?? '?'}`);
     }
+    // ADR-0146: a non-zero scrape exit is a failed fire; a clean exit beats the heartbeat.
+    if (code === 0) void reportCronSuccess();
+    else void reportCronFailure(new Error(`mymrc scrape exited ${signal ? `via ${signal}` : `with code ${code ?? '?'}`}`));
   });
   child.on('error', (err) => {
     inFlight = false;
+    void reportCronFailure(err);
     logTs(`scrape spawn error: ${err.message}`);
   });
 }

@@ -76,7 +76,31 @@ function cutAtWord(text: string, max: number): string {
   return text.slice(0, i);
 }
 
-export function scrubText(input: string): string {
+/**
+ * Database driver messages echo row VALUES, which the text rules below cannot
+ * recognise when they are names or free text (ADR-0146): Prisma's
+ * "Invalid `prisma.x.create()` invocation" block prints the whole argument object,
+ * and Postgres "DETAIL: Key (col)=(value)" / bound "parameters:" lists print the
+ * values. Keep the Prisma call site and its final summary line (field names,
+ * error kind), drop everything between; cut pg detail/parameter tails entirely.
+ */
+export function cutDbPayload(input: string): string {
+  let text = input;
+  const prisma = /Invalid `(prisma\.[A-Za-z0-9_$]+\.[A-Za-z0-9_$]+\(\))` invocation/.exec(text);
+  if (prisma) {
+    const lines = text.trimEnd().split('\n');
+    const summary = lines[lines.length - 1]?.trim() ?? '';
+    const head = text.slice(0, prisma.index);
+    const safeSummary = /[{}"']|→|^\s*\d+\s/.test(summary) ? '' : summary;
+    text = `${head}Invalid \`${prisma[1]}\` invocation [arguments withheld]${safeSummary ? `: ${safeSummary}` : ''}`;
+  }
+  const tail = /\b(DETAIL:|Key \(|Failing row contains|parameters?:|params:)/i.exec(text);
+  if (tail) text = `${text.slice(0, tail.index).trimEnd()} [db detail withheld]`;
+  return text;
+}
+
+export function scrubText(rawInput: string): string {
+  const input = cutDbPayload(rawInput);
   if (input.length <= RAW_SCRUB_LIMIT) return scrubCapped(scrubBody(input), false);
   return scrubCapped(scrubBody(cutAtWord(input, RAW_SCRUB_LIMIT)), true);
 }
@@ -278,7 +302,10 @@ export function glitchTipInitOptions(): NodeOptions | null {
   return {
     dsn,
     environment: process.env.NODE_ENV,
-    release: process.env['GIT_SHA'] ?? 'dev',
+    // GIT_SHA override, else the next.config-inlined sha (dot access is what DefinePlugin
+    // replaces). Before ADR-0146 this read GIT_SHA only, which is unset in prod, so every
+    // server event carried release "dev" (86 of 121 project-26 events, 30 d to 2026-11-30).
+    release: process.env['GIT_SHA'] ?? process.env.DR3_BUILD_SHA ?? 'dev',
     // Tempo handles traces (ADR-0022 §1); GlitchTip is errors-only.
     tracesSampleRate: 0,
     // Sentry 10 ships its own OpenTelemetry setup. We run our own NodeSDK

@@ -18,6 +18,8 @@
 
 // ADR-0019.5 — the shared header sanitizer. A raw em dash in X-Title throws
 // in undici before a socket opens, killing primary AND fallback identically.
+// ADR-0146 — failures reach GlitchTip project 26 (no-op without GLITCHTIP_DSN).
+import { reportCronFailure, reportCronSuccess } from './cron-observability.mjs';
 import { toHeaderSafe } from './ntfy-header-safe.mjs';
 
 import { PrismaClient } from '@prisma/client';
@@ -309,6 +311,7 @@ async function runOnce(prisma) {
     try {
       await checkSite(prisma, site, dateParts);
     } catch (err) {
+      void reportCronFailure(err);
       logTs(`${site.code}: check FAILED — ${err?.message ?? err}`);
     }
   }
@@ -340,6 +343,7 @@ async function main() {
     try {
       await runOnce(prisma);
     } catch (err) {
+      void reportCronFailure(err);
       logTs(`runOnce FAILED — ${err?.message ?? err}`);
     }
   }
@@ -353,8 +357,9 @@ async function main() {
 const isEntrypoint =
   process.argv[1] && import.meta.url === `file://${process.argv[1].replace(/\\/g, '/')}`;
 if (isEntrypoint) {
-  main().catch((err) => {
+  main().catch(async (err) => {
     console.error('bonus-eod-check: fatal', err);
+    await reportCronFailure(err, 'fatal');
     process.exit(1);
   });
 }

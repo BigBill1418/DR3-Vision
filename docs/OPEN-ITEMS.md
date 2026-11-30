@@ -19,6 +19,22 @@ item below that names Kelsey as a dependency in that light.
 
 ---
 
+## 0.NG — 2026-11-30 cron daemons silent to GlitchTip (ADR-0146)
+
+- NG-1 (**DONE 2026-11-30**, this PR): verified-open-because no cron service in `docker-compose.yml` on
+  `origin/main` 0cfce26 loaded `obs.env`, no `scripts/*.mjs` referenced Sentry/GlitchTip, and the live cron
+  containers had no `GLITCHTIP_DSN` (noc-master COVERAGE.md 2026-11-30). Fixed per ADR-0146.
+- NG-2 (open, owner noc-master/Watch): nobody is notified of a new project-26 issue or a down heartbeat monitor;
+  GlitchTip has no alert rules for them (ADR-0146 D7). Fleet alerting work, not this repo.
+- NG-3 (accepted residual): daily and weekly crons have no missed-fire monitor (GlitchTip heartbeat interval cap
+  86400 s, check-ins discarded); they rely on failure capture and the ADR-0092 / ADR-0019.4 watchdogs.
+- NG-4 (open, operational): `ap-poll` and `workbook-sync` sit behind compose profiles; confirm each deploy
+  recreates them (or recreate with `--profile ap --profile workbook-sync`), else they keep the old image.
+- NG-5 (open, needs its own ADR + review): token-level deny-by-default `scrubText` (ADR-0146 D4b). Stronger than
+  the regex rules; changes app event titles/grouping in project 26.
+
+---
+
 ## 0.NF — 2026-11-22 SVdP public ntfy.sh fallback removed (ADR-0145)
 
 - NF-1 (**DONE 2026-11-22**, this PR): verified-open-because the five publishers and two host scripts named in

@@ -18,6 +18,8 @@
 // throws past the per-iteration try/catch, the container restart brings us back
 // to the same shape (read configs → compute soonest fire → sleep → POST).
 
+// ADR-0146 — failures reach GlitchTip project 26 (no-op without GLITCHTIP_DSN).
+import { reportCronFailure, reportCronSuccess } from './cron-observability.mjs';
 import { PrismaClient } from '@prisma/client';
 
 const BASE = process.env.INTERNAL_BASE_URL ?? 'http://127.0.0.1:3000';
@@ -204,6 +206,7 @@ async function main() {
     try {
       await tick(prisma);
     } catch (err) {
+      void reportCronFailure(err);
       logTs(`tick failed (non-fatal, retry next iteration): ${err?.message ?? err}`);
       // Back off briefly so a hard-down dependency doesn't hot-loop.
       await sleep(30_000);
@@ -232,8 +235,9 @@ function setupShutdown(prisma) {
 const isEntrypoint =
   process.argv[1] && import.meta.url === `file://${process.argv[1].replace(/\\/g, '/')}`;
 if (isEntrypoint) {
-  main().catch((err) => {
+  main().catch(async (err) => {
     console.error('bonus-daily-report: fatal', err);
+    await reportCronFailure(err, 'fatal');
     process.exit(1);
   });
 }

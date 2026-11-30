@@ -36,6 +36,8 @@
 // NULL`, so a re-fire, an overlapping tick, or a container restart mid-run can
 // never double-escalate or double-notify.
 
+// ADR-0146 — failures reach GlitchTip project 26 (no-op without GLITCHTIP_DSN).
+import { reportCronFailure, reportCronSuccess } from './cron-observability.mjs';
 const BASE = process.env.INTERNAL_BASE_URL ?? 'http://127.0.0.1:3000';
 const TOKEN = process.env.INTERNAL_CRON_TOKEN ?? '';
 
@@ -116,6 +118,7 @@ async function main() {
     try {
       await tick();
     } catch (err) {
+      void reportCronFailure(err);
       // The ROUTE pages dr3-vision-system when the scan itself fails, so this
       // path stays a log + backoff rather than a second alert channel.
       logTs(`tick failed (non-fatal, retry next iteration): ${err?.message ?? err}`);
@@ -140,8 +143,9 @@ function setupShutdown() {
 const isEntrypoint =
   process.argv[1] && import.meta.url === `file://${process.argv[1].replace(/\\/g, '/')}`;
 if (isEntrypoint) {
-  main().catch((err) => {
+  main().catch(async (err) => {
     console.error('ap-escalation-scan: fatal', err);
+    await reportCronFailure(err, 'fatal');
     process.exit(1);
   });
 }

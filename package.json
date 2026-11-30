@@ -8,6 +8,7 @@
     "dev": "next dev",
     "build": "next build",
     "build:mymrc": "tsc --project tsconfig.mymrc.json",
+    "build:observability": "tsc --project tsconfig.observability.json",
     "mymrc:scrape": "node scripts/mymrc-scrape.mjs",
     "mymrc:backfill": "node scripts/mymrc-backfill.mjs",
     "start": "next start",

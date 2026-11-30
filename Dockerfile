@@ -76,6 +76,11 @@ RUN --mount=type=cache,id=dr3-next-cache,target=/app/.next/cache,sharing=locked 
 # Next), so it gets its own emit step into `dist/mymrc/` and is COPY'd
 # into the runner. See `tsconfig.mymrc.json` for the compile scope.
 RUN npx tsc --project tsconfig.mymrc.json
+# ADR-0146: compile the app's one GlitchTip scrubbing policy
+# (src/lib/observability/sentry.ts) to `dist/observability/` so the cron daemons'
+# reporter (scripts/cron-observability.mjs) scrubs with the same code. Without it
+# the reporter fails closed (no error message is sent).
+RUN npx tsc --project tsconfig.observability.json
 
 # ─── Stage 2: runner (production) ────────────────────────────────────────
 # Base image version MUST match the resolved `playwright` package version in

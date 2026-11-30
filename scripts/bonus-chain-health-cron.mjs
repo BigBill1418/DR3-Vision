@@ -21,6 +21,8 @@
 // A green result is the normal outcome and is not interesting. The route owns
 // the ledger write and the paging decision; this wrapper owns only "when".
 
+// ADR-0146 — failures reach GlitchTip project 26 (no-op without GLITCHTIP_DSN).
+import { reportCronFailure, reportCronSuccess } from './cron-observability.mjs';
 const BASE = process.env.INTERNAL_BASE_URL ?? 'http://127.0.0.1:3000';
 const TOKEN = process.env.INTERNAL_CRON_TOKEN ?? '';
 
@@ -155,6 +157,7 @@ async function main() {
     try {
       await tick();
     } catch (err) {
+      void reportCronFailure(err);
       logTs(`check failed (non-fatal, retry next iteration): ${err?.message ?? err}`);
       await sleep(30_000);
     }
@@ -175,8 +178,9 @@ function setupShutdown() {
 const isEntrypoint =
   process.argv[1] && import.meta.url === `file://${process.argv[1].replace(/\\/g, '/')}`;
 if (isEntrypoint) {
-  main().catch((err) => {
+  main().catch(async (err) => {
     console.error('bonus-chain-health-cron: fatal', err);
+    await reportCronFailure(err, 'fatal');
     process.exit(1);
   });
 }

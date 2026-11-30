@@ -1,0 +1,20 @@
+{
+  "//": "ADR-0146: compiles the app's one scrubbing policy (src/lib/observability/sentry.ts) to plain JS so the cron daemons (scripts/cron-observability.mjs) scrub with exactly the same code. No paths, no other app modules.",
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "Node16",
+    "moduleResolution": "Node16",
+    "outDir": "./dist/observability",
+    "rootDir": "./src/lib/observability",
+    "lib": ["ES2022", "DOM"],
+    "types": ["node"],
+    "strict": true,
+    "esModuleInterop": true,
+    "skipLibCheck": true,
+    "declaration": false,
+    "sourceMap": false,
+    "incremental": false,
+    "noEmit": false
+  },
+  "files": ["src/lib/observability/sentry.ts"]
+}
