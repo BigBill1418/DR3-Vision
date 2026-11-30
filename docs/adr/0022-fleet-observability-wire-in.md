@@ -441,6 +441,32 @@ value, a deploy, and a synthetic browser error (OPEN-ITEMS 0.HF HF-8).
 survives, so code must not put names or PINs into thrown messages (CLAUDE.md hard rule #8). Source-map upload (`GLITCHTIP_AUTH_TOKEN`) is
 build-time too and is still not passed as a build arg, so browser stack traces stay minified.
 
+## Amendment 2 — 2026-11-30: request URLs and transaction names are scrubbed fail-closed
+
+**Status:** Accepted (this PR).
+
+**What was wrong.** GlitchTip issues 12078 and 12082 (project 26) stored 51 server events whose breadcrumb
+`data.url` held a Microsoft Graph path `/v1.0/users/<mailbox>/mailFolders('inbox')/messages/delta` with a staff
+`@svdp.us` mailbox in it, plain or percent-encoded (`%40`). One came from release `d3403e0` at 10:55 AM PST on
+2026-11-30, after the ADR-0146 scrubber shipped. `scrubUrl` dropped the query string and replaced only
+32+ char base64url segments, so a mailbox path segment passed untouched.
+
+**Decision.** Any URL that describes a REQUEST (breadcrumb `url`/`from`/`to`, `request.url`, URLs inside free
+text) and the event `transaction` go through one fail-closed `scrubUrl`:
+
+1. drop the query string, the fragment and any `user:pass@` userinfo;
+2. redact a whole path segment to `[redacted]` when, raw or percent-decoded, it contains `@` or `%40`, a digit
+   run of 4+, a hex run of 16+, or a base64/base64url run of 16+ that has a digit or mixed case.
+
+Lowercase route words survive (`ap-approval-routing`, `mailFolders('inbox')`), so a Graph call keeps its shape.
+Record ids, cuids and UUIDs in request paths are now redacted too (Amendment 1 kept them); user.id still
+identifies the actor. Stack-frame `abs_path`/`filename` keep the old code-path rule (`scrubCodeUrl`) so chunk
+hashes stay symbolicatable. Breadcrumb `data` keeps only allowlisted keys with string or number values;
+an object under `url` or `method` is dropped. Free text also masks a percent-encoded address as `[email]`.
+
+**Cleanup.** The 51 stored events holding a mailbox are deleted by explicit id once the fix is proven live
+(GlitchTip DB on BOS); both issues keep their other events. OPEN-ITEMS 0.NH NH-2 records it.
+
 ## References
 
 - ADR-0001 (Tech stack — observability mentioned as fleet-standard)

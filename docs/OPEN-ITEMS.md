@@ -19,6 +19,18 @@ item below that names Kelsey as a dependency in that light.
 
 ---
 
+## 0.NH — 2026-11-30 staff mailbox in GlitchTip breadcrumb URLs (ADR-0022 Am.2)
+
+- NH-1 (**DONE 2026-11-30**, this PR): verified-open-because GlitchTip issue 12078 held an event from release
+  `d3403e0` (10:55 AM PST) whose breadcrumb `data.url` carried a Graph `/users/<mailbox>/` path; `scrubUrl` on
+  `origin/main` d3403e0 only replaced 32+ char base64url segments. Fixed per ADR-0022 Amendment 2.
+- NH-2 (open until deploy is verified): the 51 stored events with a mailbox in a breadcrumb URL (42 in issue 12078,
+  9 in 12082) are deleted by explicit id once the fix is proven live.
+- NH-3 (accepted residual): request paths lose record ids and UUIDs in GlitchTip; use the event's user.id,
+  time and route shape, or the app's own audit rows, to find the record.
+
+---
+
 ## 0.NG — 2026-11-30 cron daemons silent to GlitchTip (ADR-0146)
 
 - NG-1 (**DONE 2026-11-30**, this PR): verified-open-because no cron service in `docker-compose.yml` on

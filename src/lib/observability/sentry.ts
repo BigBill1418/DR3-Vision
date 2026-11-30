@@ -35,14 +35,12 @@ const URL_CRUMB_KEYS = new Set(['url', 'from', 'to']);
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /**
- * A path segment that is a bearer capability, not an id. Survey tokens are
- * 32-char base64url (src/lib/survey/tokens.ts) and are always replaced after
- * /survey/ and /api/survey/. Elsewhere, any base64url segment of 32+ chars that
- * is not a UUID is treated the same way — record ids (cuid ≈ 25 chars, UUIDs)
- * stay, because they grant nothing on their own (the policy already keeps
- * user.id), and /operator/<site>/<userId> must stay debuggable.
+ * CODE paths only (stack-frame `abs_path`/`filename`): drop query/fragment and
+ * replace survey tokens and 32+ char base64url segments, but keep UUIDs and
+ * chunk hashes so frames stay symbolicatable. Never use this for a URL that
+ * describes a REQUEST — see `scrubUrl`.
  */
-function scrubPath(path: string): string {
+function scrubCodePath(path: string): string {
   return path
     .replace(/(\/(?:api\/)?survey\/)[^/?#]+/g, '$1[token]')
     .replace(/(^|\/)([A-Za-z0-9_-]{32,})(?=\/|$)/g, (m, lead: string, seg: string) =>
@@ -50,11 +48,58 @@ function scrubPath(path: string): string {
     );
 }
 
-/** Drop query/fragment (can carry names or PIN params) and scrub token segments. */
-export function scrubUrl(url: string): string {
+export function scrubCodeUrl(url: string): string {
   const bare = url.replace(/[?#].*$/, '');
   const origin = /^[a-z][a-z0-9+.-]*:\/\/[^/]*/i.exec(bare)?.[0] ?? '';
-  return origin + scrubPath(bare.slice(origin.length));
+  return origin + scrubCodePath(bare.slice(origin.length));
+}
+
+export const REDACTED_SEGMENT = '[redacted]';
+
+/**
+ * ADR-0022 Amendment 2 — a REQUEST path segment is redacted whole when it
+ * (raw or percent-decoded) contains an `@` (or `%40`), a digit run of 4+, a hex
+ * run of 16+, or a base64/base64url run of 16+ that has a digit or mixed case.
+ * Fail-closed: record ids, UUIDs and Graph mailbox addresses all go; plain
+ * lowercase route words (`ap-approval-routing`, `mailFolders('inbox')`) stay.
+ */
+function segmentIsSensitive(seg: string): boolean {
+  let decoded = seg;
+  try {
+    decoded = decodeURIComponent(seg);
+  } catch {
+    // Malformed escape: judge the raw text only.
+  }
+  for (const text of decoded === seg ? [seg] : [seg, decoded]) {
+    if (text.includes('@') || /%40/i.test(text)) return true;
+    if (/\p{Nd}{4,}/u.test(text)) return true;
+    if (/[0-9a-f]{16,}/i.test(text)) return true;
+    for (const run of text.match(/[A-Za-z0-9+/=_-]{16,}/g) ?? []) {
+      if (/\d/.test(run) || (/[a-z]/.test(run) && /[A-Z]/.test(run))) return true;
+    }
+  }
+  return false;
+}
+
+function scrubPath(path: string): string {
+  return path
+    .split('/')
+    .map((seg) => (seg && segmentIsSensitive(seg) ? REDACTED_SEGMENT : seg))
+    .join('/');
+}
+
+/**
+ * Fail-closed scrub for any URL that describes a request (breadcrumb url/from/to,
+ * `request.url`, URLs inside free text) and for the transaction name: drop the
+ * query string and fragment, drop userinfo, redact sensitive path segments.
+ * A Graph call such as `/v1.0/users/<mailbox>/mailFolders('inbox')/messages/delta`
+ * keeps its shape and loses the mailbox (issue 12078, 2026-11-30).
+ */
+export function scrubUrl(url: string): string {
+  const bare = url.replace(/[?#].*$/s, '');
+  const origin = /^[a-z][a-z0-9+.-]*:\/\/[^/]*/i.exec(bare)?.[0] ?? '';
+  const safeOrigin = origin.replace(/\/\/[^/]*@/, '//');
+  return safeOrigin + scrubPath(bare.slice(origin.length));
 }
 
 /**
@@ -135,15 +180,32 @@ function scrubBody(text: string): string {
   // glued to letters (`pin1234`, `x1234y`) is still masked.
   return (
     tokenless
-      // The lookbehind anchors each attempt at a word start (start, space or @):
-      // without it the engine retried from every character of a long run (O(n²)).
-      .replace(/(?<![^\s@])[^\s@]+@[^\s@]+\.[^\s@]+/g, '[email]')
+      .replace(EMAIL_IN_TEXT, '[email]')
+      // Percent-encoded addresses (`name%40host.tld`, ADR-0022 Am.2): decode each
+      // such whitespace token ONCE and apply the same linear rule. A regex that
+      // matched `%40` directly was quadratic on `'x%40'.repeat(n)` (security scan).
+      .replace(/(?<!\S)\S*%40\S*/gi, maskEncodedEmail)
       .split(UUID_IN_TEXT)
       .map((part, i) =>
         i % 2 ? part : part.replace(/(?<!\p{N})\p{Nd}{4,6}(?!\p{N})/gu, '[digits]'),
       )
       .join('')
   );
+}
+
+// The lookbehind anchors each attempt at a word start (start, space or @):
+// without it the engine retried from every character of a long run (O(n²)).
+const EMAIL_IN_TEXT = /(?<![^\s@])[^\s@]+@[^\s@]+\.[^\s@]+/g;
+
+function maskEncodedEmail(token: string): string {
+  let decoded: string;
+  try {
+    decoded = decodeURIComponent(token);
+  } catch {
+    decoded = token.replace(/%40/gi, '@');
+  }
+  const masked = decoded.replace(EMAIL_IN_TEXT, '[email]');
+  return masked === decoded ? token : masked;
 }
 
 const UUID_IN_TEXT = /([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/i;
@@ -169,7 +231,12 @@ export function scrubBreadcrumb(crumb: SentryBreadcrumb): SentryBreadcrumb | nul
     const data: Record<string, unknown> = {};
     for (const [key, value] of Object.entries(crumb.data)) {
       if (!KEEP_CRUMB_DATA.has(key)) continue;
-      data[key] = URL_CRUMB_KEYS.has(key) && typeof value === 'string' ? scrubUrl(value) : value;
+      // Fail-closed (ADR-0022 Am.2): URL keys keep only strings, scrubbed; other
+      // kept keys keep only numbers and scrubbed strings. Objects never pass.
+      if (URL_CRUMB_KEYS.has(key)) {
+        if (typeof value === 'string') data[key] = scrubUrl(value);
+      } else if (typeof value === 'number') data[key] = value;
+      else if (typeof value === 'string') data[key] = scrubText(value);
     }
     crumb.data = data;
   }
@@ -216,7 +283,7 @@ export const scrubEvent = ((event: SentryErrorEvent): SentryErrorEvent | null =>
         event.tags[k] = '[digits]';
     }
   }
-  if (event.transaction) event.transaction = scrubPath(event.transaction);
+  if (event.transaction) event.transaction = scrubUrl(event.transaction);
   if (event.message) event.message = scrubText(event.message);
   if (event.logentry) {
     if (event.logentry.message) event.logentry.message = scrubText(event.logentry.message);
@@ -225,8 +292,8 @@ export const scrubEvent = ((event: SentryErrorEvent): SentryErrorEvent | null =>
   for (const ex of event.exception?.values ?? []) {
     if (ex.value) ex.value = scrubText(ex.value);
     for (const frame of ex.stacktrace?.frames ?? []) {
-      if (frame.abs_path) frame.abs_path = scrubUrl(frame.abs_path);
-      if (frame.filename) frame.filename = scrubUrl(frame.filename);
+      if (frame.abs_path) frame.abs_path = scrubCodeUrl(frame.abs_path);
+      if (frame.filename) frame.filename = scrubCodeUrl(frame.filename);
       delete frame.vars;
     }
   }

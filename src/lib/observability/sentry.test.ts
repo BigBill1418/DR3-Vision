@@ -107,8 +107,8 @@ describe('scrubEvent', () => {
     expect(out.request?.data).toBeUndefined();
     expect(out.request?.cookies).toBeUndefined();
     expect(out.request?.query_string).toBeUndefined();
-    expect(out.request?.url).toBe('https://dr3-vision.svdp.us/survey/[token]');
-    expect(out.transaction).toBe('/survey/[token]');
+    expect(out.request?.url).toBe('https://dr3-vision.svdp.us/survey/[redacted]');
+    expect(out.transaction).toBe('/survey/[redacted]');
   });
 
   it('keeps only the opaque user id', () => {
@@ -125,7 +125,7 @@ describe('scrubEvent', () => {
 
   it('scrubs exception values and stack frames, keeping chunk file names', () => {
     const ex = out.exception!.values![0]!;
-    expect(ex.value).toBe('bad pin [digits] from [email] at /api/survey/[token]');
+    expect(ex.value).toBe('bad pin [digits] from [email] at /api/survey/[redacted]');
     const frame = ex.stacktrace!.frames![0]!;
     expect(frame.abs_path).toBe('https://dr3-vision.svdp.us/survey/[token]');
     expect(frame.filename).toBe('app:///_next/static/chunks/main-app-643d3742596340f5.js');
@@ -136,23 +136,27 @@ describe('scrubEvent', () => {
     expect(out.breadcrumbs?.map((b) => b.category)).toEqual(['fetch', 'navigation']);
     expect(out.breadcrumbs?.[0]).toEqual({
       category: 'fetch',
-      data: { method: 'POST', url: '/api/survey/[token]', status_code: 401 },
+      data: { method: 'POST', url: '/api/survey/[redacted]', status_code: 401 },
     });
     // A record id (cuid-ish user id) is NOT a token and stays debuggable.
     expect(out.breadcrumbs?.[1]?.data).toEqual({
       from: '/operator/woodland/u-test-1',
-      to: '/survey/[token]',
+      to: '/survey/[redacted]',
     });
   });
 });
 
 describe('scrubUrl / scrubText', () => {
-  it('replaces any 32+ char base64url segment, but keeps UUIDs and short ids', () => {
+  it('fail-closed (ADR-0022 Am.2): tokens, UUIDs and record ids are all redacted', () => {
     const uuid = '3f2504e0-4f89-11d3-9a0c-0305e82c3301';
-    expect(scrubUrl(`https://h/x/${TOKEN}/y`)).toBe('https://h/x/[token]/y');
-    expect(scrubUrl(`/operator/load/${uuid}`)).toBe(`/operator/load/${uuid}`);
+    expect(scrubUrl(`https://h/x/${TOKEN}/y`)).toBe('https://h/x/[redacted]/y');
+    expect(scrubUrl(`/operator/load/${uuid}`)).toBe('/operator/load/[redacted]');
     expect(scrubUrl('/dashboard/woodland/load/clx1a2b3c4d5e6f7g8h9i0j1k')).toBe(
-      '/dashboard/woodland/load/clx1a2b3c4d5e6f7g8h9i0j1k',
+      '/dashboard/woodland/load/[redacted]',
+    );
+    // Plain route words survive, even long kebab-case ones.
+    expect(scrubUrl('/admin/ap-approval-routing/u-test-1')).toBe(
+      '/admin/ap-approval-routing/u-test-1',
     );
   });
 
@@ -177,8 +181,8 @@ describe('token containing a 4-6 digit run (review round 2)', () => {
       breadcrumbs: [{ category: 'fetch', data: { url: `/x/${DIGIT_TOKEN}/y` } }],
     };
     const out = scrubEvent(e)!;
-    expect(out.exception!.values![0]!.value).toBe('fetch https://h.test/x/[token] failed');
-    expect(out.breadcrumbs![0]!.data).toEqual({ url: '/x/[token]/y' });
+    expect(out.exception!.values![0]!.value).toBe('fetch https://h.test/x/[redacted] failed');
+    expect(out.breadcrumbs![0]!.data).toEqual({ url: '/x/[redacted]/y' });
     expect(JSON.stringify(out)).not.toMatch(/AbCdEfGh|Yz0|12345/);
   });
 
@@ -237,6 +241,8 @@ describe('free-text scrub is linear on hostile input (Ryan final check of 18f13a
     surveys: '/survey/'.repeat(N / 8),
     dots: 'a.'.repeat(N / 2),
     hyphens: '-'.repeat(N),
+    encodedAts: 'x%40'.repeat(N / 4),
+    encodedEmails: 'a%40b.c '.repeat(N / 8),
   };
   for (const [name, text] of Object.entries(hostile)) {
     it(`${name} x100K finishes well under 200 ms`, () => {
@@ -306,7 +312,7 @@ describe('secrets straddling the length cut never leave a fragment (security rev
   }
 
   it('the larger raw limit stays linear (hostile shapes at RAW_SCRUB_LIMIT < 200 ms)', () => {
-    for (const unit of ['a', '1', 'a@', 'Ab1-', '/a', 'a.', '-', 'x ']) {
+    for (const unit of ['a', '1', 'a@', 'Ab1-', '/a', 'a.', '-', 'x ', 'x%40', 'a%40b.c ']) {
       const t = performance.now();
       scrubText(unit.repeat(RAW_SCRUB_LIMIT / unit.length));
       expect(performance.now() - t).toBeLessThan(200);
@@ -367,5 +373,90 @@ describe('glitchTipInitOptions (server) shares the scrub', () => {
     const o = glitchTipInitOptions()!;
     expect(o.beforeSend).toBe(scrubEvent);
     expect(o.sendDefaultPii).toBe(false);
+  });
+});
+
+describe('Graph mailbox in breadcrumb URLs (ADR-0022 Am.2, GlitchTip issue 12078)', () => {
+  // Synthetic mailbox on a reserved domain; the real leak was an @svdp.us address.
+  const MAILBOX = 'mailbox.synthetic@example.test';
+  const GRAPH = 'https://graph.microsoft.com/v1.0/users/';
+  const TAIL = "/mailFolders('inbox')/messages/delta";
+  const SAFE = `${GRAPH}[redacted]${TAIL}`;
+
+  it('redacts the mailbox in the exact Graph delta path, plain and percent-encoded', () => {
+    expect(scrubUrl(`${GRAPH}${MAILBOX}${TAIL}`)).toBe(SAFE);
+    expect(scrubUrl(`${GRAPH}${encodeURIComponent(MAILBOX)}${TAIL}?$deltatoken=AbC123xyz`)).toBe(
+      SAFE,
+    );
+  });
+
+  it('is applied by beforeBreadcrumb and by beforeSend (url, from, to)', () => {
+    const crumb = scrubBreadcrumb({
+      category: 'http',
+      data: {
+        method: 'GET',
+        url: `${GRAPH}${MAILBOX}${TAIL}?%24deltatoken=x`,
+        'http.query': '$deltatoken=x',
+        status_code: 200,
+      },
+    })!;
+    expect(crumb.data).toEqual({ method: 'GET', url: SAFE, status_code: 200 });
+
+    const e: SentryErrorEvent = {
+      type: undefined,
+      breadcrumbs: [
+        { category: 'http', data: { url: `${GRAPH}${encodeURIComponent(MAILBOX)}${TAIL}` } },
+        { category: 'navigation', data: { from: `/u/${MAILBOX}`, to: '/x/123456' } },
+      ],
+    };
+    const out = scrubEvent(e)!;
+    expect(out.breadcrumbs![0]!.data).toEqual({ url: SAFE });
+    expect(out.breadcrumbs![1]!.data).toEqual({ from: '/u/[redacted]', to: '/x/[redacted]' });
+    expect(JSON.stringify(out)).not.toMatch(/synthetic|example\.test|%40/);
+  });
+
+  it('applies to request.url and the transaction name, and drops userinfo', () => {
+    const e: SentryErrorEvent = {
+      type: undefined,
+      transaction: `GET /api/mail/${MAILBOX}/a1b2c3d4e5f6a7b8c9d0`,
+      request: { url: `https://user:pw@h.test/v1.0/users/${MAILBOX}${TAIL}#frag` },
+    };
+    const out = scrubEvent(e)!;
+    expect(out.transaction).toBe('GET /api/mail/[redacted]/[redacted]');
+    expect(out.request?.url).toBe(`https://h.test/v1.0/users/[redacted]${TAIL}`);
+    expect(JSON.stringify(out)).not.toMatch(/synthetic|pw@|frag/);
+  });
+
+  it('drops non-string url values and object-valued kept keys (fail-closed)', () => {
+    const crumb = scrubBreadcrumb({
+      category: 'http',
+      data: { url: { href: MAILBOX }, method: { x: MAILBOX }, status_code: 500 },
+    } as unknown as SentryBreadcrumb)!;
+    expect(crumb.data).toEqual({ status_code: 500 });
+  });
+
+  it('masks a percent-encoded address in free text', () => {
+    expect(scrubText(`failed for ${encodeURIComponent(MAILBOX)} today`)).toBe(
+      'failed for [email] today',
+    );
+  });
+
+  it('scrubUrl stays linear on hostile 100 KB paths', () => {
+    for (const unit of ['/x%40', '/1', '/Ab1-', '%', '/a@b.c']) {
+      const t = performance.now();
+      scrubUrl(unit.repeat(Math.floor(100_000 / unit.length)));
+      expect(performance.now() - t).toBeLessThan(200);
+    }
+  });
+
+  it('percent-encoded rule stays linear (security scan 2026-11-30)', () => {
+    for (const [input, budget] of [
+      ['x%40'.repeat(8192), 50], // 32 KB worst case
+      ['x%40'.repeat(25_600), 200], // 100 KB
+    ] as const) {
+      const t = performance.now();
+      scrubText(input);
+      expect(performance.now() - t).toBeLessThan(budget);
+    }
   });
 });
