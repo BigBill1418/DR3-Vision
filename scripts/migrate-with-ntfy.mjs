@@ -25,6 +25,8 @@
 
 // ADR-0019.5 — the shared header sanitizer. A raw em dash in X-Title throws
 // in undici before a socket opens, killing every attempt identically.
+// ADR-0146 — failures reach GlitchTip project 26 (no-op without GLITCHTIP_DSN).
+import { reportCronFailure, reportCronSuccess } from './cron-observability.mjs';
 import { toHeaderSafe } from './ntfy-header-safe.mjs';
 
 import { spawnSync } from 'node:child_process';
@@ -131,7 +133,8 @@ async function main() {
   }
 }
 
-main().catch((err) => {
+main().catch(async (err) => {
   console.error('migrate-with-ntfy: fatal', err);
+  await reportCronFailure(err, 'fatal');
   process.exit(1);
 });

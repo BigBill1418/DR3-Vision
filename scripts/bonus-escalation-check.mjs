@@ -34,6 +34,8 @@
 
 // ADR-0019.5 — the shared header sanitizer. A raw em dash in X-Title throws
 // in undici before a socket opens, killing primary AND fallback identically.
+// ADR-0146 — failures reach GlitchTip project 26 (no-op without GLITCHTIP_DSN).
+import { reportCronFailure, reportCronSuccess } from './cron-observability.mjs';
 import { toHeaderSafe } from './ntfy-header-safe.mjs';
 
 const BASE = process.env.INTERNAL_BASE_URL ?? 'http://127.0.0.1:3000';
@@ -322,6 +324,7 @@ async function fireTierWithRetry(tier, deps = {}) {
       logTs(`tier ${tier} run complete (attempt ${attempt}/${maxAttempts}): ${text}`);
       return { ok: true, attempts: attempt };
     } catch (err) {
+      void reportCronFailure(err);
       logTs(`tier ${tier} attempt ${attempt}/${maxAttempts} failed: ${err?.message ?? err}`);
       if (attempt < maxAttempts) await wait(spacingMs);
     }

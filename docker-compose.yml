@@ -87,6 +87,10 @@ services:
     # documented in the Dockerfile runner stage.
     command: ['node', 'scripts/migrate-with-ntfy.mjs']
     env_file:
+      # ADR-0146: GLITCHTIP_DSN (+ GLITCHTIP_HEARTBEATS) so this daemon's failures reach
+      # GlitchTip project 26 via scripts/cron-observability.mjs. Optional / fail-open.
+      - path: /home/bbarnard065/.dr3-vision-secrets/obs.env
+        required: false
       - /home/bbarnard065/.dr3-vision-secrets/db.env
       # System-level ntfy alerts (ADR-0036) — same fail-soft contract as
       # the app service. The migrate wrapper publishes one event per
@@ -318,6 +322,10 @@ services:
     restart: unless-stopped
     command: ['node', 'scripts/mymrc-cron.mjs']
     env_file:
+      # ADR-0146: GLITCHTIP_DSN (+ GLITCHTIP_HEARTBEATS) so this daemon's failures reach
+      # GlitchTip project 26 via scripts/cron-observability.mjs. Optional / fail-open.
+      - path: /home/bbarnard065/.dr3-vision-secrets/obs.env
+        required: false
       - /home/bbarnard065/.dr3-vision-secrets/db.env
       # ADR-0057 — MyMRC credential ENCRYPTION KEY (MYMRC_CRED_KEY), the AES-256-GCM
       # key that decrypts the admin login stored in Postgres. NOT the MyMRC login
@@ -403,6 +411,10 @@ services:
     healthcheck:
       disable: true
     env_file:
+      # ADR-0146: GLITCHTIP_DSN (+ GLITCHTIP_HEARTBEATS) so this daemon's failures reach
+      # GlitchTip project 26 via scripts/cron-observability.mjs. Optional / fail-open.
+      - path: /home/bbarnard065/.dr3-vision-secrets/obs.env
+        required: false
       # INTERNAL_CRON_TOKEN bearer for the internal close route — from cron.env,
       # NOT auth.env (ADR-0053 addendum 2026-07-21, P2 cron secret split: no
       # cron script consumes NEXTAUTH_SECRET / the Entra client secret, so
@@ -473,6 +485,10 @@ services:
     healthcheck:
       disable: true
     env_file:
+      # ADR-0146: GLITCHTIP_DSN (+ GLITCHTIP_HEARTBEATS) so this daemon's failures reach
+      # GlitchTip project 26 via scripts/cron-observability.mjs. Optional / fail-open.
+      - path: /home/bbarnard065/.dr3-vision-secrets/obs.env
+        required: false
       # INTERNAL_CRON_TOKEN bearer for the internal escalation route — cron.env,
       # NOT auth.env (ADR-0053 addendum 2026-07-21 cron secret split; required
       # so a missing file fails compose-config, not runtime — see bonus-period-close).
@@ -532,6 +548,10 @@ services:
     healthcheck:
       disable: true
     env_file:
+      # ADR-0146: GLITCHTIP_DSN (+ GLITCHTIP_HEARTBEATS) so this daemon's failures reach
+      # GlitchTip project 26 via scripts/cron-observability.mjs. Optional / fail-open.
+      - path: /home/bbarnard065/.dr3-vision-secrets/obs.env
+        required: false
       - /home/bbarnard065/.dr3-vision-secrets/db.env
       # ntfy publisher token (ADR-0036) — optional, same fail-soft contract as
       # the app + migrate services. When absent the daemon no-ops per site.
@@ -591,6 +611,10 @@ services:
     healthcheck:
       disable: true
     env_file:
+      # ADR-0146: GLITCHTIP_DSN (+ GLITCHTIP_HEARTBEATS) so this daemon's failures reach
+      # GlitchTip project 26 via scripts/cron-observability.mjs. Optional / fail-open.
+      - path: /home/bbarnard065/.dr3-vision-secrets/obs.env
+        required: false
       # DATABASE_URL — the daemon reads enabled configs' send_time_pt directly.
       - /home/bbarnard065/.dr3-vision-secrets/db.env
       # INTERNAL_CRON_TOKEN bearer — cron.env, NOT auth.env (ADR-0053 addendum
@@ -651,6 +675,10 @@ services:
     healthcheck:
       disable: true
     env_file:
+      # ADR-0146: GLITCHTIP_DSN (+ GLITCHTIP_HEARTBEATS) so this daemon's failures reach
+      # GlitchTip project 26 via scripts/cron-observability.mjs. Optional / fail-open.
+      - path: /home/bbarnard065/.dr3-vision-secrets/obs.env
+        required: false
       # INTERNAL_CRON_TOKEN bearer — cron.env, NOT auth.env (ADR-0053 addendum
       # 2026-07-21 cron secret split; required — see bonus-period-close).
       - /home/bbarnard065/.dr3-vision-secrets/cron.env
@@ -691,6 +719,10 @@ services:
     healthcheck:
       disable: true
     env_file:
+      # ADR-0146: GLITCHTIP_DSN (+ GLITCHTIP_HEARTBEATS) so this daemon's failures reach
+      # GlitchTip project 26 via scripts/cron-observability.mjs. Optional / fail-open.
+      - path: /home/bbarnard065/.dr3-vision-secrets/obs.env
+        required: false
       # INTERNAL_CRON_TOKEN bearer — cron.env (ADR-0053 addendum cron secret split).
       - /home/bbarnard065/.dr3-vision-secrets/cron.env
     environment:
@@ -750,6 +782,10 @@ services:
     healthcheck:
       disable: true
     env_file:
+      # ADR-0146: GLITCHTIP_DSN (+ GLITCHTIP_HEARTBEATS) so this daemon's failures reach
+      # GlitchTip project 26 via scripts/cron-observability.mjs. Optional / fail-open.
+      - path: /home/bbarnard065/.dr3-vision-secrets/obs.env
+        required: false
       # INTERNAL_CRON_TOKEN bearer — cron.env, NOT auth.env (ADR-0053 addendum
       # 2026-07-21 cron secret split; required — see bonus-period-close).
       - /home/bbarnard065/.dr3-vision-secrets/cron.env
@@ -812,6 +848,10 @@ services:
     healthcheck:
       disable: true
     env_file:
+      # ADR-0146: GLITCHTIP_DSN (+ GLITCHTIP_HEARTBEATS) so this daemon's failures reach
+      # GlitchTip project 26 via scripts/cron-observability.mjs. Optional / fail-open.
+      - path: /home/bbarnard065/.dr3-vision-secrets/obs.env
+        required: false
       # INTERNAL_CRON_TOKEN bearer — cron.env, NOT auth.env (ADR-0053 addendum
       # 2026-07-21 cron secret split; required — see bonus-period-close).
       - /home/bbarnard065/.dr3-vision-secrets/cron.env
@@ -865,6 +905,10 @@ services:
     healthcheck:
       disable: true
     env_file:
+      # ADR-0146: GLITCHTIP_DSN (+ GLITCHTIP_HEARTBEATS) so this daemon's failures reach
+      # GlitchTip project 26 via scripts/cron-observability.mjs. Optional / fail-open.
+      - path: /home/bbarnard065/.dr3-vision-secrets/obs.env
+        required: false
       # INTERNAL_CRON_TOKEN bearer — cron.env, NOT auth.env (ADR-0053 addendum
       # 2026-07-21 cron secret split; required — see bonus-period-close).
       - /home/bbarnard065/.dr3-vision-secrets/cron.env
@@ -919,6 +963,10 @@ services:
     healthcheck:
       disable: true
     env_file:
+      # ADR-0146: GLITCHTIP_DSN (+ GLITCHTIP_HEARTBEATS) so this daemon's failures reach
+      # GlitchTip project 26 via scripts/cron-observability.mjs. Optional / fail-open.
+      - path: /home/bbarnard065/.dr3-vision-secrets/obs.env
+        required: false
       - /home/bbarnard065/.dr3-vision-secrets/cron.env
     environment:
       NODE_ENV: production
@@ -944,6 +992,10 @@ services:
     healthcheck:
       disable: true
     env_file:
+      # ADR-0146: GLITCHTIP_DSN (+ GLITCHTIP_HEARTBEATS) so this daemon's failures reach
+      # GlitchTip project 26 via scripts/cron-observability.mjs. Optional / fail-open.
+      - path: /home/bbarnard065/.dr3-vision-secrets/obs.env
+        required: false
       # INTERNAL_CRON_TOKEN bearer — cron.env, NOT auth.env (ADR-0053 addendum
       # 2026-07-21 cron secret split).
       - /home/bbarnard065/.dr3-vision-secrets/cron.env
@@ -1001,6 +1053,10 @@ services:
     healthcheck:
       disable: true
     env_file:
+      # ADR-0146: GLITCHTIP_DSN (+ GLITCHTIP_HEARTBEATS) so this daemon's failures reach
+      # GlitchTip project 26 via scripts/cron-observability.mjs. Optional / fail-open.
+      - path: /home/bbarnard065/.dr3-vision-secrets/obs.env
+        required: false
       - /home/bbarnard065/.dr3-vision-secrets/cron.env
     environment:
       NODE_ENV: production
@@ -1049,6 +1105,10 @@ services:
     healthcheck:
       disable: true
     env_file:
+      # ADR-0146: GLITCHTIP_DSN (+ GLITCHTIP_HEARTBEATS) so this daemon's failures reach
+      # GlitchTip project 26 via scripts/cron-observability.mjs. Optional / fail-open.
+      - path: /home/bbarnard065/.dr3-vision-secrets/obs.env
+        required: false
       # INTERNAL_CRON_TOKEN bearer — cron.env, NOT auth.env (ADR-0053 addendum
       # 2026-07-21 cron secret split; required — see bonus-period-close).
       - /home/bbarnard065/.dr3-vision-secrets/cron.env
@@ -1105,6 +1165,10 @@ services:
     healthcheck:
       disable: true
     env_file:
+      # ADR-0146: GLITCHTIP_DSN (+ GLITCHTIP_HEARTBEATS) so this daemon's failures reach
+      # GlitchTip project 26 via scripts/cron-observability.mjs. Optional / fail-open.
+      - path: /home/bbarnard065/.dr3-vision-secrets/obs.env
+        required: false
       # INTERNAL_CRON_TOKEN bearer — cron.env, NOT auth.env (ADR-0053 addendum
       # 2026-07-21 cron secret split; required — see bonus-period-close). The
       # former msgraph-mail.env "parity" mount is gone for the same reason: the
@@ -1151,6 +1215,10 @@ services:
     healthcheck:
       disable: true
     env_file:
+      # ADR-0146: GLITCHTIP_DSN (+ GLITCHTIP_HEARTBEATS) so this daemon's failures reach
+      # GlitchTip project 26 via scripts/cron-observability.mjs. Optional / fail-open.
+      - path: /home/bbarnard065/.dr3-vision-secrets/obs.env
+        required: false
       # INTERNAL_CRON_TOKEN bearer — cron.env, NOT auth.env (ADR-0053 addendum
       # 2026-07-21 cron secret split; required — see bonus-period-close).
       - /home/bbarnard065/.dr3-vision-secrets/cron.env
@@ -1213,6 +1281,10 @@ services:
     healthcheck:
       disable: true
     env_file:
+      # ADR-0146: GLITCHTIP_DSN (+ GLITCHTIP_HEARTBEATS) so this daemon's failures reach
+      # GlitchTip project 26 via scripts/cron-observability.mjs. Optional / fail-open.
+      - path: /home/bbarnard065/.dr3-vision-secrets/obs.env
+        required: false
       # INTERNAL_CRON_TOKEN bearer — cron.env, NOT auth.env (ADR-0053 addendum
       # 2026-07-21 cron secret split; required — see bonus-period-close).
       - /home/bbarnard065/.dr3-vision-secrets/cron.env
@@ -1252,6 +1324,10 @@ services:
     healthcheck:
       disable: true
     env_file:
+      # ADR-0146: GLITCHTIP_DSN (+ GLITCHTIP_HEARTBEATS) so this daemon's failures reach
+      # GlitchTip project 26 via scripts/cron-observability.mjs. Optional / fail-open.
+      - path: /home/bbarnard065/.dr3-vision-secrets/obs.env
+        required: false
       # INTERNAL_CRON_TOKEN bearer — cron.env, NOT auth.env (ADR-0053 addendum
       # 2026-07-21 cron secret split; required — see bonus-period-close).
       - /home/bbarnard065/.dr3-vision-secrets/cron.env
@@ -1314,6 +1390,10 @@ services:
     healthcheck:
       disable: true
     env_file:
+      # ADR-0146: GLITCHTIP_DSN (+ GLITCHTIP_HEARTBEATS) so this daemon's failures reach
+      # GlitchTip project 26 via scripts/cron-observability.mjs. Optional / fail-open.
+      - path: /home/bbarnard065/.dr3-vision-secrets/obs.env
+        required: false
       # INTERNAL_CRON_TOKEN bearer — cron.env, NOT auth.env (ADR-0053 addendum
       # 2026-07-21 cron secret split; required — see bonus-period-close).
       - /home/bbarnard065/.dr3-vision-secrets/cron.env
@@ -1359,6 +1439,10 @@ services:
     healthcheck:
       disable: true
     env_file:
+      # ADR-0146: GLITCHTIP_DSN (+ GLITCHTIP_HEARTBEATS) so this daemon's failures reach
+      # GlitchTip project 26 via scripts/cron-observability.mjs. Optional / fail-open.
+      - path: /home/bbarnard065/.dr3-vision-secrets/obs.env
+        required: false
       # INTERNAL_CRON_TOKEN bearer — cron.env, NOT auth.env (ADR-0053 addendum).
       - /home/bbarnard065/.dr3-vision-secrets/cron.env
     environment:
@@ -1404,6 +1488,10 @@ services:
     healthcheck:
       disable: true
     env_file:
+      # ADR-0146: GLITCHTIP_DSN (+ GLITCHTIP_HEARTBEATS) so this daemon's failures reach
+      # GlitchTip project 26 via scripts/cron-observability.mjs. Optional / fail-open.
+      - path: /home/bbarnard065/.dr3-vision-secrets/obs.env
+        required: false
       # INTERNAL_CRON_TOKEN bearer — cron.env, NOT auth.env (ADR-0053 addendum
       # 2026-07-21 cron secret split; required — see bonus-period-close).
       - /home/bbarnard065/.dr3-vision-secrets/cron.env
@@ -1481,6 +1569,10 @@ services:
     healthcheck:
       disable: true
     env_file:
+      # ADR-0146: GLITCHTIP_DSN (+ GLITCHTIP_HEARTBEATS) so this daemon's failures reach
+      # GlitchTip project 26 via scripts/cron-observability.mjs. Optional / fail-open.
+      - path: /home/bbarnard065/.dr3-vision-secrets/obs.env
+        required: false
       # INTERNAL_CRON_TOKEN bearer — cron.env, NOT auth.env (ADR-0053 addendum
       # 2026-07-21 cron secret split; required — see bonus-period-close). The
       # former msgraph-files.env / msgraph-mail.env "parity" mounts are gone for

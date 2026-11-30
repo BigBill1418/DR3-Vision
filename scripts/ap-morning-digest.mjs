@@ -29,6 +29,8 @@
 // shape (compute next 06:00 PT → sleep → POST). The digest writes nothing, so a
 // restart-induced re-fire is at worst a duplicate oversight email.
 
+// ADR-0146 — failures reach GlitchTip project 26 (no-op without GLITCHTIP_DSN).
+import { reportCronFailure, reportCronSuccess } from './cron-observability.mjs';
 const BASE = process.env.INTERNAL_BASE_URL ?? 'http://127.0.0.1:3000';
 const TOKEN = process.env.INTERNAL_CRON_TOKEN ?? '';
 
@@ -182,6 +184,7 @@ async function main() {
     try {
       await tick();
     } catch (err) {
+      void reportCronFailure(err);
       logTs(`tick failed (non-fatal, retry next iteration): ${err?.message ?? err}`);
       // Back off briefly so a hard-down dependency doesn't hot-loop.
       await sleep(30_000);
@@ -205,8 +208,9 @@ function setupShutdown() {
 const isEntrypoint =
   process.argv[1] && import.meta.url === `file://${process.argv[1].replace(/\\/g, '/')}`;
 if (isEntrypoint) {
-  main().catch((err) => {
+  main().catch(async (err) => {
     console.error('ap-morning-digest: fatal', err);
+    await reportCronFailure(err, 'fatal');
     process.exit(1);
   });
 }

@@ -112,6 +112,11 @@ jobs:
         # on the PR, instead of in the deploy.
         run: npm run build:mymrc
 
+      - name: Compile the cron scrubber standalone (the Dockerfile's third compile, ADR-0146)
+        # Same lesson as the step above: `src/lib/observability/sentry.ts` must stay
+        # free of `@/` imports because the cron reporter loads its compiled copy.
+        run: npm run build:observability
+
       - name: Lint
         run: npm run lint
 

@@ -18,6 +18,8 @@
 // turn the login page's 200 into a "successful" no-op poll. A redirect is ALWAYS a
 // failure here; only a direct 200 from the route counts.
 
+// ADR-0146 — failures reach GlitchTip project 26 (no-op without GLITCHTIP_DSN).
+import { reportCronFailure, reportCronSuccess } from './cron-observability.mjs';
 const BASE = process.env.INTERNAL_BASE_URL ?? 'http://127.0.0.1:3000';
 const TOKEN = process.env.INTERNAL_CRON_TOKEN ?? '';
 
@@ -64,8 +66,10 @@ async function main() {
     try {
       const text = await runFireOnce();
       logTs(`poll complete: ${text}`);
+      void reportCronSuccess();
       await sleep(TICK_MS);
     } catch (err) {
+      void reportCronFailure(err);
       logTs(`poll failed (non-fatal, retry after backoff): ${err?.message ?? err}`);
       await sleep(ERROR_BACKOFF_MS);
     }
@@ -86,8 +90,9 @@ function setupShutdown() {
 const isEntrypoint =
   process.argv[1] && import.meta.url === `file://${process.argv[1].replace(/\\/g, '/')}`;
 if (isEntrypoint) {
-  main().catch((err) => {
+  main().catch(async (err) => {
     console.error('workbook-sync-cron: fatal', err);
+    await reportCronFailure(err, 'fatal');
     process.exit(1);
   });
 }

@@ -9,6 +9,23 @@ the Pacific day the work happened, not by the commit stamp. (Two 2026-08-10
 entries were briefly headed 2026-08-11 for exactly this reason; corrected
 2026-08-10.)
 
+## 2026-11-30 — Cron failures reach GlitchTip; heartbeats for sub-daily crons (ADR-0146)
+
+- New `scripts/cron-observability.mjs`: every cron daemon (23 compose services, migrate included) reports a
+  failed fire (`warning`, at most one per job per 30 min), a fatal exit and an uncaught exception to GlitchTip
+  project 26, tagged `component=cron`, `job`, `kind`, with the deployed sha as release and `NODE_ENV` as
+  environment. No SDK: one envelope `fetch`, no-op without `GLITCHTIP_DSN`, never throws.
+- Events pass through the app's own `scrubEvent`, compiled standalone at image build (`tsconfig.observability.json`,
+  `npm run build:observability`, new CI step); if it cannot load, only the job, kind and error type are sent.
+- `scrubText` now cuts database payloads first: Prisma "Invalid `prisma.x.y()` invocation" argument dumps and
+  Postgres `DETAIL:`/`Key (…)=`/`parameters:` tails (they print names and amounts the text rules cannot see).
+- Every cron service loads `obs.env` (`GLITCHTIP_DSN`, `GLITCHTIP_HEARTBEATS`). GlitchTip 7.0.0 accepts and
+  discards Sentry check-ins (verified live), so five GlitchTip Heartbeat monitors cover the sub-daily crons
+  (ap-poll, workbook-sync, inventory-pool-check, doc-ingest-sweep, mymrc), beaten after each successful fire.
+- Server-side GlitchTip events now carry the build sha as release (they carried `dev`: 86 of 121 events in 30 d).
+- Tests: `src/__tests__/cron-observability.test.ts` (event shape, a realistic Prisma invocation error with an
+  email and name that must not reach the event, Postgres DETAIL, fail-closed path, compose and script wiring).
+
 ## 2026-11-22 — No public ntfy.sh fallback (ADR-0145)
 
 - Removed the public `ntfy.sh` fallback leg from every DR3 publisher: `src/lib/ntfy.ts`, `src/lib/mymrc/ntfy.ts`,
