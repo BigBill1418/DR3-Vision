@@ -23,9 +23,13 @@ item below that names Kelsey as a dependency in that light.
 
 - NH-1 (**DONE 2026-11-30**, this PR): verified-open-because GlitchTip issue 12078 held an event from release
   `d3403e0` (10:55 AM PST) whose breadcrumb `data.url` carried a Graph `/users/<mailbox>/` path; `scrubUrl` on
-  `origin/main` d3403e0 only replaced 32+ char base64url segments. Fixed per ADR-0022 Amendment 2.
-- NH-2 (open until deploy is verified): the 51 stored events with a mailbox in a breadcrumb URL (42 in issue 12078,
-  9 in 12082) are deleted by explicit id once the fix is proven live.
+  `origin/main` d3403e0 only replaced 32+ char base64url segments. Fixed per ADR-0022 Amendment 2 (#327 `f9a6b3b`).
+- NH-2 (**DONE 2026-11-30**): live proof first: `f9a6b3b` live 1:39 PM PST; a sentinel event built by the image's own
+  scrubber with a Graph `/users/<mailbox>/` breadcrumb (plain and `%40`) was stored in project 26 with both URLs
+  `/users/[redacted]/...`, no `@`/`%40` anywhere, request.url query-free, transaction `[redacted]`. Then the 52 stored
+  events with a mailbox in a breadcrumb URL (43 in issue 12078, 9 in 12082; the 52nd arrived 1:13 PM PST from
+  `d3403e0`, before deploy) were deleted by explicit id in one transaction with a count assertion. Re-check: 0
+  events fleet-wide with `@`/`%40` in a breadcrumb URL. Both issues keep their other events (23 and 14).
 - NH-3 (accepted residual): request paths lose record ids and UUIDs in GlitchTip; use the event's user.id,
   time and route shape, or the app's own audit rows, to find the record.
 

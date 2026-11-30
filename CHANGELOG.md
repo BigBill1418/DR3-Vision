@@ -21,7 +21,8 @@ entries were briefly headed 2026-08-11 for exactly this reason; corrected
   was quadratic and was replaced before merge; hostile-input timing tests at 32 KB and 100 KB).
 - Tests: the exact Graph delta path (plain, `%40`, with `$deltatoken`), via beforeBreadcrumb and beforeSend,
   request.url, transaction, userinfo, non-string values.
-- The 51 leaked events are deleted from GlitchTip by explicit id once this is live (OPEN-ITEMS 0.NH NH-2).
+- Live 1:39 PM PST (`f9a6b3b`), proven with a sentinel Graph breadcrumb stored redacted; the 52 leaked events
+  (one more arrived before deploy) were then deleted from GlitchTip by explicit id (OPEN-ITEMS 0.NH NH-2).
 
 ## 2026-11-30 — Cron failures reach GlitchTip; heartbeats for sub-daily crons (ADR-0146)
 
