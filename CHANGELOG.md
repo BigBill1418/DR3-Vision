@@ -9,6 +9,15 @@ the Pacific day the work happened, not by the commit stamp. (Two 2026-08-10
 entries were briefly headed 2026-08-11 for exactly this reason; corrected
 2026-08-10.)
 
+## 2026-11-30 — GlitchTip: no client IP stored; transactions share the scrub (ADR-0022 Amendment 3)
+
+- Project 26 held 54 events with a client IP although the SDK already sent no IP: GlitchTip 7 adds the request
+  IP server-side after the SDK scrub, and its `scrub_ip_addresses` flag only truncates it. Every SVdP GlitchTip
+  project now has a server scrub that replaces `user.ip_address` with `[Filtered]` (sentinel proven 5:24 PM PST).
+- `beforeSendTransaction` runs the same scrub on the browser and server paths (`scrubTransaction`); tests cover
+  a literal IPv4/IPv6 or `{{auto}}` ip_address, an IP-only user, and a transaction with token, query and fragment.
+- The 54 stored addresses were deleted from the events by explicit id (OPEN-ITEMS 0.NI).
+
 ## 2026-11-30 — GlitchTip: request URLs scrubbed fail-closed (ADR-0022 Amendment 2)
 
 - A staff mailbox address reached GlitchTip inside Graph breadcrumb URLs (`/v1.0/users/<mailbox>/...`,

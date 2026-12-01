@@ -19,6 +19,16 @@ item below that names Kelsey as a dependency in that light.
 
 ---
 
+## 0.NI — 2026-11-30 client IPs stored in GlitchTip (ADR-0022 Am.3)
+
+- NI-1 (**DONE 2026-11-30**): verified-open-because project 26 held 54 events with `user.ip_address` (latest
+  4:02 PM PST) while `scrubEvent` on `origin/main` `b7e6378` already reduced `user` to `{id}`; GlitchTip's ingest
+  (`apps/event_ingest/api.py` `get_ip_address`) injects the request IP after the SDK. Server `scrub_config` with
+  `sensitive_keys: ["ip_address"]` set on all 16 SVdP projects 5:24 PM PST; public-ingest sentinel stored `[Filtered]`.
+- NI-2 (**DONE 2026-11-30**): 86 stored addresses (54 in project 26, 32 in Helix mobile project 4) removed by
+  explicit id in one transaction with count assertions; re-scan: 0 real addresses in any SVdP project.
+- NI-3 (this PR): `beforeSendTransaction` shares the scrub; tests for the IP shapes.
+
 ## 0.NH — 2026-11-30 staff mailbox in GlitchTip breadcrumb URLs (ADR-0022 Am.2)
 
 - NH-1 (**DONE 2026-11-30**, this PR): verified-open-because GlitchTip issue 12078 held an event from release

@@ -10,10 +10,12 @@ import {
   glitchTipInitOptions,
   scrubBreadcrumb,
   scrubEvent,
+  scrubTransaction,
   scrubText,
   scrubUrl,
   type SentryBreadcrumb,
   type SentryErrorEvent,
+  type SentryTransactionEvent,
 } from '@/lib/observability/sentry';
 
 const DSN = 'https://testkey@errors.barnardhq.com/26';
@@ -372,7 +374,47 @@ describe('glitchTipInitOptions (server) shares the scrub', () => {
     vi.stubEnv('GLITCHTIP_DSN', DSN);
     const o = glitchTipInitOptions()!;
     expect(o.beforeSend).toBe(scrubEvent);
+    expect(o.beforeSendTransaction).toBe(scrubTransaction);
     expect(o.sendDefaultPii).toBe(false);
+  });
+});
+
+describe('user.ip_address never leaves the app (ADR-0022 Am.3)', () => {
+  it('drops ip_address (literal or {{auto}}) and keeps only the opaque id', () => {
+    for (const ip of ['203.0.113.7', '2001:db8::1', '{{auto}}']) {
+      const ev = syntheticEvent();
+      ev.user = { id: 'u-test-1', ip_address: ip };
+      expect(scrubEvent(ev)!.user).toEqual({ id: 'u-test-1' });
+    }
+  });
+
+  it('drops a user that carries only an IP', () => {
+    const ev = syntheticEvent();
+    ev.user = { ip_address: '{{auto}}' };
+    expect(scrubEvent(ev)!.user).toBeUndefined();
+  });
+
+  it('transactions get the same scrub on the browser and server paths', () => {
+    vi.stubEnv('GLITCHTIP_DSN', DSN);
+    try {
+      const tx = {
+        type: 'transaction',
+        transaction: `/survey/${TOKEN}`,
+        user: { id: 'u-test-1', ip_address: '203.0.113.7' },
+        request: { url: `https://dr3-vision.svdp.us/survey/${TOKEN}?pin=4821#x` },
+      } as unknown as SentryTransactionEvent;
+      for (const send of [
+        browserInitOptions(DSN)!.beforeSendTransaction!,
+        glitchTipInitOptions()!.beforeSendTransaction!,
+      ]) {
+        const out = send(structuredClone(tx), {}) as SentryTransactionEvent;
+        const s = JSON.stringify(out);
+        for (const leak of ['203.0.113.7', TOKEN, '4821', '?', '#x']) expect(s).not.toContain(leak);
+        expect(out.user).toEqual({ id: 'u-test-1' });
+      }
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 });
 

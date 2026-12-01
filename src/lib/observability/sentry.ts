@@ -18,6 +18,8 @@ import type { BrowserOptions, NodeOptions } from '@sentry/nextjs';
 
 type BeforeSend = NonNullable<NodeOptions['beforeSend']>;
 type BeforeBreadcrumb = NonNullable<NodeOptions['beforeBreadcrumb']>;
+type BeforeSendTransaction = NonNullable<NodeOptions['beforeSendTransaction']>;
+export type SentryTransactionEvent = Parameters<BeforeSendTransaction>[0];
 export type SentryErrorEvent = Parameters<BeforeSend>[0];
 export type SentryBreadcrumb = Parameters<BeforeBreadcrumb>[0];
 
@@ -310,6 +312,15 @@ export const scrubEvent = ((event: SentryErrorEvent): SentryErrorEvent | null =>
  * Module scope = one tab; a page reload starts a fresh window, so the GlitchTip
  * project rate limit is the backstop.
  */
+/**
+ * Transactions get the same scrub as errors (ADR-0022 Amendment 3). tracesSampleRate is 0 today, so none
+ * are sent; this keeps a later sample-rate change from shipping an unscrubbed user, URL or IP.
+ */
+export const scrubTransaction = ((event: SentryTransactionEvent): SentryTransactionEvent | null =>
+  scrubEvent(
+    event as unknown as SentryErrorEvent,
+  ) as unknown as SentryTransactionEvent | null) as BeforeSendTransaction;
+
 export function createRateLimiter(max: number, windowMs: number, now: () => number = Date.now) {
   const sent: number[] = [];
   let dropped = 0;
@@ -354,6 +365,7 @@ export function browserInitOptions(dsn: string | undefined): BrowserOptions | nu
       const clean = scrubEvent(event);
       return clean && limit(clean);
     },
+    beforeSendTransaction: scrubTransaction,
     beforeBreadcrumb: scrubBreadcrumb,
   };
 }
@@ -381,6 +393,7 @@ export function glitchTipInitOptions(): NodeOptions | null {
     skipOpenTelemetrySetup: true,
     sendDefaultPii: false,
     beforeSend: scrubEvent,
+    beforeSendTransaction: scrubTransaction,
     beforeBreadcrumb: scrubBreadcrumb,
   };
 }
