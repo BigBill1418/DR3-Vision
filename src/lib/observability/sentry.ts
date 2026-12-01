@@ -213,8 +213,9 @@ function maskEncodedEmail(token: string): string {
 const UUID_IN_TEXT = /([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/i;
 
 function scrubUrlsInText(text: string): string {
-  return text.replace(/https?:\/\/[^\s"'<>)]+|\/(?:api\/)?survey\/[^\s"'<>)/?#]+/g, (u) =>
-    u.startsWith('/') ? scrubPath(u) : scrubUrl(u),
+  return text.replace(
+    /[A-Za-z][A-Za-z0-9+.-]{0,31}:\/\/[^\s"'<>)]+|\/(?:api\/)?survey\/[^\s"'<>)/?#]+/g,
+    (u) => (u.startsWith('/') ? scrubPath(u) : scrubUrl(u)),
   );
 }
 
@@ -316,10 +317,28 @@ export const scrubEvent = ((event: SentryErrorEvent): SentryErrorEvent | null =>
  * Transactions get the same scrub as errors (ADR-0022 Amendment 3). tracesSampleRate is 0 today, so none
  * are sent; this keeps a later sample-rate change from shipping an unscrubbed user, URL or IP.
  */
-export const scrubTransaction = ((event: SentryTransactionEvent): SentryTransactionEvent | null =>
-  scrubEvent(
+const isUrlDataKey = (k: string) => k === 'url' || k === 'url.full' || k.endsWith('.url');
+
+/** Span data: URL keys get scrubUrl, every other string gets scrubText. */
+function scrubSpanData(data: Record<string, unknown> | undefined): void {
+  if (!data) return;
+  for (const [k, v] of Object.entries(data)) {
+    if (typeof v === 'string') data[k] = isUrlDataKey(k) ? scrubUrl(v) : scrubText(v);
+  }
+}
+
+export const scrubTransaction = ((event: SentryTransactionEvent): SentryTransactionEvent | null => {
+  const out = scrubEvent(
     event as unknown as SentryErrorEvent,
-  ) as unknown as SentryTransactionEvent | null) as BeforeSendTransaction;
+  ) as unknown as SentryTransactionEvent | null;
+  if (!out) return null;
+  // scrubEvent keeps only browser/os/device contexts, so trace-context data is already gone; spans are not.
+  for (const span of out.spans ?? []) {
+    scrubSpanData(span.data as Record<string, unknown> | undefined);
+    if (typeof span.description === 'string') span.description = scrubText(span.description);
+  }
+  return out;
+}) as BeforeSendTransaction;
 
 export function createRateLimiter(max: number, windowMs: number, now: () => number = Date.now) {
   const sent: number[] = [];

@@ -484,7 +484,8 @@ truncates that address (IPv4 last octet, IPv6 to /48); it never removes it. No S
    is `[Filtered]`. Proven with a public-ingest sentinel in project 26 (event `9df6dbed`).
 2. SDK control stays: `user` is `{id}` only, `sendDefaultPii: false`, and `beforeSendTransaction` now runs the
    same scrub on the browser and server paths (`scrubTransaction`), so a later `tracesSampleRate` change cannot ship
-   an unscrubbed user, URL or IP.
+   an unscrubbed user, URL or IP. It also scrubs span `data` (`http.url`, `url.full`, `*.url` through `scrubUrl`,
+   other strings through `scrubText`) and span descriptions. Free text matches any `scheme://` URL anywhere.
 
 **Cleanup.** The 54 stored addresses in project 26 were removed (`user.ip_address` deleted) by explicit id in one
 transaction with a count assertion, together with the Helix mobile events (OPEN-ITEMS 0.NI).

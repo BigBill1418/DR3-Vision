@@ -16,6 +16,8 @@ entries were briefly headed 2026-08-11 for exactly this reason; corrected
   project now has a server scrub that replaces `user.ip_address` with `[Filtered]` (sentinel proven 5:24 PM PST).
 - `beforeSendTransaction` runs the same scrub on the browser and server paths (`scrubTransaction`); tests cover
   a literal IPv4/IPv6 or `{{auto}}` ip_address, an IP-only user, and a transaction with token, query and fragment.
+  Span `data` (`http.url`, `url.full`, any `*.url` via scrubUrl; other strings via scrubText) and span
+  descriptions are scrubbed too, and free text now matches any `scheme://` URL (not only http/https).
 - The 54 stored addresses were deleted from the events by explicit id (OPEN-ITEMS 0.NI).
 
 ## 2026-11-30 — GlitchTip: request URLs scrubbed fail-closed (ADR-0022 Amendment 2)

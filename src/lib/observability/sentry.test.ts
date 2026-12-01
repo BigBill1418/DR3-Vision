@@ -380,6 +380,32 @@ describe('glitchTipInitOptions (server) shares the scrub', () => {
 });
 
 describe('user.ip_address never leaves the app (ADR-0022 Am.3)', () => {
+  it('a scheme URL is scrubbed anywhere in text, not only after a lead character', () => {
+    const out = scrubText('foo=https://h/x?token=1 and ws://h/y?token=2');
+    expect(out).not.toContain('token=');
+    expect(out).not.toContain('?');
+  });
+
+  it('span data and descriptions are scrubbed on transactions', () => {
+    const tx = {
+      type: 'transaction',
+      contexts: { trace: { data: { 'http.url': 'https://h/t?token=5' } } },
+      spans: [
+        {
+          description: 'GET https://h/api?token=1',
+          data: {
+            'http.url': 'https://h/a?token=2',
+            'url.full': 'https://h/b?token=3#f',
+            note: 'see https://h/c?token=4',
+          },
+        },
+      ],
+    } as unknown as SentryTransactionEvent;
+    const s = JSON.stringify(scrubTransaction(tx, {}));
+    expect(s).not.toContain('token=');
+    expect(s).not.toContain('?');
+  });
+
   it('drops ip_address (literal or {{auto}}) and keeps only the opaque id', () => {
     for (const ip of ['203.0.113.7', '2001:db8::1', '{{auto}}']) {
       const ev = syntheticEvent();
