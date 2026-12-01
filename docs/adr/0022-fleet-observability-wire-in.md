@@ -467,6 +467,29 @@ an object under `url` or `method` is dropped. Free text also masks a percent-enc
 **Cleanup.** After the live proof, the 52 stored events holding a mailbox (one more arrived from `d3403e0` before
 the deploy) were deleted by explicit id; both issues keep their other events. OPEN-ITEMS 0.NH NH-2.
 
+## Amendment 3 — 2026-11-30: no client IP in GlitchTip; transactions share the scrub
+
+**Status:** Accepted (this PR; GlitchTip project setting applied 2026-11-30 5:24 PM PST).
+
+**What was wrong.** Project 26 stored 54 events with `user.ip_address` (7 distinct, browser clients via the
+public ingest), the latest at 4:02 PM PST on 2026-11-30, although `scrubEvent` already reduced `user` to `{id}`.
+GlitchTip 7.0.0 sets `user.ip_address` itself from the ingest request (`get_client_ip`, every routable client)
+AFTER the SDK has scrubbed the event. Its project flag `scrub_ip_addresses` (on for every SVdP project) only
+truncates that address (IPv4 last octet, IPv6 to /48); it never removes it. No SDK setting can prevent this.
+
+**Decision.**
+
+1. Server control: every SVdP GlitchTip project has `scrub_config = {"enabled": true, "scrub_defaults": true,
+"sensitive_keys": ["ip_address"]}`. GlitchTip's PII scrubber runs after the IP injection, so the stored value
+   is `[Filtered]`. Proven with a public-ingest sentinel in project 26 (event `9df6dbed`).
+2. SDK control stays: `user` is `{id}` only, `sendDefaultPii: false`, and `beforeSendTransaction` now runs the
+   same scrub on the browser and server paths (`scrubTransaction`), so a later `tracesSampleRate` change cannot ship
+   an unscrubbed user, URL or IP. It also scrubs span `data` (`http.url`, `url.full`, `*.url` through `scrubUrl`,
+   other strings through `scrubText`) and span descriptions. Free text matches any `scheme://` URL anywhere.
+
+**Cleanup.** The 54 stored addresses in project 26 were removed (`user.ip_address` deleted) by explicit id in one
+transaction with a count assertion, together with the Helix mobile events (OPEN-ITEMS 0.NI).
+
 ## References
 
 - ADR-0001 (Tech stack — observability mentioned as fleet-standard)
