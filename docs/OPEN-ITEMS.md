@@ -24,9 +24,9 @@ item below that names Kelsey as a dependency in that light.
 - NJ-1 (this PR): verified-open-because `sendDecisionEmail` audited the stamp with `actor_user_id: req.decided_by`
   and 7 of 7 `auto_rejected_duplicate` audit rows (2026-11-05 to 2026-11-30 PT) carry `mail: "failed"`. The stamp
   audit now uses `auditActor()`. Tests enforce the users FK in the auto-reject suite.
-- NJ-2 (**Bill**): the 7 rejected requests still have `decision_mail_sent_at` NULL and stay in the 06:00 digest.
-  After this deploys, Re-send can send each one. Re-sending a weeks-old rejection to accounting, or marking it
-  filed out of band, is his call (ADR-0126). Nothing has been re-sent.
+- NJ-2 (**DONE 2026-12-09**): Bill chose "no re-send, mark handled" (popup 06:17 PST). All 7 marked filed out of
+  band ~06:20 PST in one transaction, one audit row each (ADR-0129 BN-1 precedent); digest predicate returns 0.
+  `decision_mail_sent_at` stays NULL (no mail was sent). Fix merged in #330 (`cb80641`).
 
 ## 0.NI — 2026-11-30 client IPs stored in GlitchTip (ADR-0022 Am.3)
 
