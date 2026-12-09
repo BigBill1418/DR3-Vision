@@ -269,3 +269,30 @@ approval, so such duplicates fall back to the Approve-time guard. The capped tai
 large batch is not visible in Vision until the next poll ingests it (up to 10 min per 10
 messages). A same-file-only duplicate is no longer auto-rejected and depends on the
 Approve-time prompt, by design.
+
+## Amendment 2 follow-up — 2026-12-09 (Pacific): the auto-reject mail never sent
+
+**What broke.** No auto-rejected duplicate sent its decision mail. Production held 7
+`auto_rejected_duplicate` audit rows (2026-11-05 to 2026-11-30 Pacific) and all 7 carry
+`mail: "failed"`; each appeared in the 06:00 AP digest as decided with no decision email.
+Loki on 2026-11-17 21:54:34 UTC (1:54 PM PST) logged `[ap-ingest] duplicate auto-reject
+threw ... Foreign key constraint violated: audit_log_actor_user_id_fkey`.
+
+**Why.** `decideRequest` already wrote the system actor as `actor_label` through
+`auditActor()`. `sendDecisionEmail` did not: after stamping the original and saving it to
+R2, it audited the stamp with `actor_user_id: req.decided_by`. For this amendment's
+decisions that is `system:ap-duplicate-guard`, which has no users row, so the FK refused
+the insert. The throw came before the Graph send, so nothing went out and
+`decision_mail_sent_at` stayed NULL. `autoRejectIfDuplicate` caught it and recorded
+`mail: "failed"`, as designed. The decision itself was committed and correct. The unit
+tests did not catch it because their audit mock accepted any actor.
+
+**Fix.** The stamp audit uses `auditActor()` (a null decider stays `actor_user_id: null`).
+The other audit writes on the decide, second-approval, hold and re-send paths were checked.
+They pass a signed-in person's id or already use `actor_label`, so no other path writes a
+`system:` id to the FK. The auto-reject tests now enforce the FK in the mock.
+
+**The 7 stuck rows.** They are left as they are. The Re-send button calls
+`sendDecisionEmail`, so after this fix it can send them. Whether to re-send them to
+accounting weeks after the fact is Bill's call (ADR-0126). This change sends nothing and
+writes no row.

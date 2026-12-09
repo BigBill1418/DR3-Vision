@@ -9,6 +9,20 @@ the Pacific day the work happened, not by the commit stamp. (Two 2026-08-10
 entries were briefly headed 2026-08-11 for exactly this reason; corrected
 2026-08-10.)
 
+## 2026-12-09 — AP: auto-rejected duplicates send their decision mail again (ADR-0136 Amendment 2 follow-up)
+
+- Every intake auto-reject since Amendment 2 failed to mail: 7 of 7 in production (2026-11-05 to 2026-11-30
+  Pacific), each audited `mail: "failed"` and listed daily in the 06:00 AP digest under "DECIDED — but no
+  decision email confirmed sent". `sendDecisionEmail` wrote its stamp audit row with
+  `actor_user_id: req.decided_by`; for an auto-reject that is `system:ap-duplicate-guard`, not a users row, so
+  Prisma threw `audit_log_actor_user_id_fkey` after the stamp was saved and before the Graph send.
+- The stamp audit now uses the same `auditActor()` resolver as `decideRequest` (`system:` → `actor_label`).
+  The AP queue's Re-send button, which calls `sendDecisionEmail`, can now repair those rows; re-sending them
+  is Bill's call (ADR-0126), and none were re-sent by this change.
+- Tests: the auto-reject suite's audit mock now enforces the users FK (the permissive mock is how this
+  shipped); new cases cover the auto-reject happy path (`mail` is `sent`) and `sendDecisionEmail` on a
+  guard-decided reject (transport reached, `decision_mail_sent_at` stamped, actor recorded as a label).
+
 ## 2026-11-30 — GlitchTip: no client IP stored; transactions share the scrub (ADR-0022 Amendment 3)
 
 - Project 26 held 54 events with a client IP although the SDK already sent no IP: GlitchTip 7 adds the request

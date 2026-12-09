@@ -1471,7 +1471,11 @@ export async function sendDecisionEmail(
       },
     });
     await writeAudit({
-      actor_user_id: req.decided_by,
+      // ADR-0136 Am.2 follow-up (2026-12-09): the intake duplicate guard decides as
+      // `system:ap-duplicate-guard`, which has no users row. As actor_user_id the FK
+      // refused it HERE — after the stamp, before the send — so 7 of 7 auto-rejects
+      // never mailed. Same resolver as decideRequest; a null decider stays null.
+      ...(req.decided_by ? auditActor(req.decided_by) : { actor_user_id: null }),
       action: 'update',
       table_name: TABLE,
       row_id: requestId,
