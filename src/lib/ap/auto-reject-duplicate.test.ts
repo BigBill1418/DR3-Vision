@@ -19,7 +19,7 @@ import {
   autoRejectIfDuplicate,
   hasCorrectionLanguage,
 } from './auto-reject-duplicate';
-import { decideRequest } from './approvals';
+import { decideRequest, sendDecisionEmail } from './approvals';
 import { AP_DUPLICATE_GUARD_ACTOR } from './duplicate-invoice';
 
 const writeAudit = vi.fn();
@@ -156,9 +156,23 @@ const ON = { env: {} };
 const audits = (): Array<Record<string, unknown>> =>
   writeAudit.mock.calls.map((c) => c[0] as Record<string, unknown>);
 
+// audit_log.actor_user_id is a users FK in Postgres. The mock enforces it, so a
+// `system:` actor written as actor_user_id throws here exactly as Prisma threw in
+// production (2026-11-17: `audit_log_actor_user_id_fkey`, 7 of 7 auto-rejects
+// unsent). A mock that accepts anything is how that shipped.
+function auditFk(args: Record<string, unknown>): void {
+  const id = args['actor_user_id'];
+  if (typeof id === 'string' && !users.some((u) => u.id === id)) {
+    throw new Error(
+      'Invalid `prisma.auditLog.create()` invocation: Foreign key constraint violated: `audit_log_actor_user_id_fkey (index)`',
+    );
+  }
+}
+
 beforeEach(() => {
   mailFault.throwOnce = false;
-  writeAudit.mockClear();
+  writeAudit.mockReset();
+  writeAudit.mockImplementation((args: Record<string, unknown>) => auditFk(args));
   sendSystemEmail.mockClear();
   notifyStaffSpy.mockClear();
 });
@@ -448,6 +462,49 @@ describe('autoRejectIfDuplicate', () => {
       ON,
     );
     expect(v).toEqual({ rejected: false, skip: 'original_not_terminal' });
+  });
+});
+
+describe('decision mail for a system-actor reject (ADR-0136 Am.2 follow-up, 2026-12-09)', () => {
+  it('autoRejectIfDuplicate happy path: the decision mail is sent, not failed', async () => {
+    const db = setup([approvedOriginal(), req({ id: 'new', subject: SUBJECT })]);
+    const logs: string[] = [];
+    const v = await autoRejectIfDuplicate(
+      fp(db),
+      { requestId: 'new', subject: SUBJECT, bodyText: 'see attached', vendors: ['United'] },
+      { env: {}, log: (_l, m) => logs.push(m) },
+    );
+    expect(v).toMatchObject({ rejected: true });
+    expect((v as { mail?: string }).mail).not.toBe('failed');
+    expect((v as { mail?: string }).mail).toBe('sent');
+    expect(logs.filter((m) => m.includes('threw'))).toEqual([]);
+    expect(db.requests.find((r) => r.id === 'new')!.decision_mail_sent_at).toBeInstanceOf(Date);
+  });
+
+  it('sendDecisionEmail on a rejected row decided by the duplicate guard reaches the transport and stamps decision_mail_sent_at', async () => {
+    const db = setup([
+      approvedOriginal(),
+      req({
+        id: 'stuck',
+        subject: SUBJECT,
+        status: 'rejected',
+        decided_by: AP_DUPLICATE_GUARD_ACTOR,
+        decided_at: new Date('2026-11-17T21:54:30Z'),
+        decision_note: 'Auto-rejected: duplicate of already-approved request sept.',
+        site_id: 'site-w',
+      }),
+    ]);
+    const mail = await sendDecisionEmail(fp(db), 'stuck');
+    expect(mail).toBe('sent');
+    expect(sendSystemEmail).toHaveBeenCalled();
+    expect(db.requests.find((r) => r.id === 'stuck')!.decision_mail_sent_at).toBeInstanceOf(Date);
+    // The stamp audit names the system actor as a label, never as a users FK.
+    const stampAudit = audits().find(
+      (a) =>
+        (a['after'] as Record<string, unknown> | undefined)?.['decision_pdf_sha256'] !== undefined,
+    );
+    expect(stampAudit).toMatchObject({ actor_label: AP_DUPLICATE_GUARD_ACTOR });
+    expect(stampAudit).not.toHaveProperty('actor_user_id');
   });
 });
 
