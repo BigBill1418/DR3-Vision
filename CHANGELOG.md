@@ -17,8 +17,12 @@ entries were briefly headed 2026-08-11 for exactly this reason; corrected
   `actor_user_id: req.decided_by`; for an auto-reject that is `system:ap-duplicate-guard`, not a users row, so
   Prisma threw `audit_log_actor_user_id_fkey` after the stamp was saved and before the Graph send.
 - The stamp audit now uses the same `auditActor()` resolver as `decideRequest` (`system:` → `actor_label`).
-  The AP queue's Re-send button, which calls `sendDecisionEmail`, can now repair those rows; re-sending them
-  is Bill's call (ADR-0126), and none were re-sent by this change.
+  The AP queue's Re-send button, which calls `sendDecisionEmail`, now works for such rows.
+- The 7 stuck rows were not re-sent. Bill decided "no re-send, mark handled" (popup, 06:17 PST 2026-12-09):
+  at ~06:20 PST all 7 got `decision_mail_filed_out_of_band_at`/`_by`/`_note` in one transaction, one audit row
+  each (user agent `one-off/2026-12-09-dup-autoreject-no-notice`), following the ADR-0129 BN-1 precedent. The
+  digest predicate now returns 0 rows; `decision_mail_sent_at` stays NULL because no mail was sent. Future
+  auto-rejects send their decision mail as designed.
 - Tests: the auto-reject suite's audit mock now enforces the users FK (the permissive mock is how this
   shipped); new cases cover the auto-reject happy path (`mail` is `sent`) and `sendDecisionEmail` on a
   guard-decided reject (transport reached, `decision_mail_sent_at` stamped, actor recorded as a label).

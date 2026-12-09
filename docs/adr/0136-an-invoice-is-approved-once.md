@@ -292,7 +292,12 @@ The other audit writes on the decide, second-approval, hold and re-send paths we
 They pass a signed-in person's id or already use `actor_label`, so no other path writes a
 `system:` id to the FK. The auto-reject tests now enforce the FK in the mock.
 
-**The 7 stuck rows.** They are left as they are. The Re-send button calls
-`sendDecisionEmail`, so after this fix it can send them. Whether to re-send them to
-accounting weeks after the fact is Bill's call (ADR-0126). This change sends nothing and
-writes no row.
+**The 7 stuck rows.** Bill decided not to re-send them (popup, 06:17 PST 2026-12-09:
+"no re-send, mark handled"). Each was a duplicate of an invoice already approved and
+mailed, so a weeks-late rejection notice would tell accounting nothing new. At about
+06:20 PST all 7 were marked filed out of band (`decision_mail_filed_out_of_band_at`,
+`_by` Bill, `_note` "Auto-rejected duplicate of an already-approved invoice; no decision
+notice needed. Bill 2026-12-09 (no re-send).") in one transaction, with one audit row each (user agent
+`one-off/2026-12-09-dup-autoreject-no-notice`), as in ADR-0129 BN-1. The digest predicate
+now returns 0 rows. `decision_mail_sent_at` stays NULL, which is accurate because no mail
+was sent. The code fix still ships, so future auto-rejects send their decision mail.
