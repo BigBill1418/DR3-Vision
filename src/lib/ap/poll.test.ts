@@ -11,7 +11,29 @@ import {
   type FakePollRun,
 } from './__testutils__/fake-prisma';
 import { AuthFailedError, mockTransport, type MailTransport } from '@/lib/msgraph-mail';
-import { checkApDeadman, runApPoll } from './poll';
+import {
+  AP_POLL_ERROR_PAGE_AFTER,
+  checkApDeadman,
+  decideApPollFailurePage,
+  runApPoll,
+} from './poll';
+
+/** A prior ledger row (ADR-0147 streak tests). */
+function priorRun(status: FakePollRun['status'], minutesAgo: number): FakePollRun {
+  return {
+    id: `prior-${minutesAgo}`,
+    status,
+    transport_mode: 'mock',
+    started_at: new Date(Date.now() - minutesAgo * 60_000),
+    messages_listed: 0,
+    requests_created: 0,
+    quarantined: 0,
+    error: status === 'ok' ? null : 'prior failure',
+    run_id: null,
+  };
+}
+/** Two failed polls already in the ledger: the next failure completes a streak of 3. */
+const failingStreakSeed = (): FakePollRun[] => [priorRun('error', 10), priorRun('error', 20)];
 
 const publishNtfy = vi.fn(async () => ({ ok: true, outcome: 'sent' as const }));
 
@@ -136,7 +158,7 @@ describe('runApPoll — poison message never stalls the delta token (defect: tok
   });
 
   it('rethrows (token NOT saved) when the quarantine write itself fails — the message is re-listed, never lost', async () => {
-    const db = newFakeDb();
+    const db = newFakeDb({ pollRuns: failingStreakSeed() });
     const prisma = fp(db);
     // Force BOTH the ingest path and the quarantine fallback to throw: every
     // apRequest.create blows up. The loop can neither ingest nor quarantine, so it
@@ -149,7 +171,7 @@ describe('runApPoll — poison message never stalls the delta token (defect: tok
     const res = await runApPoll({ prisma, transport });
     expect(res.status).toBe('error'); // the throw surfaced as a failed run
     expect(db.deltaTokens).toHaveLength(0); // token NOT saved — message is never silently lost
-    expect(publishNtfy).toHaveBeenCalled(); // run-failure page fired
+    expect(publishNtfy).toHaveBeenCalled(); // run-failure page fired (3rd failure in a row)
   });
 
   it('an AuthFailedError during hydration fails the run CLOSED (auth_failed) — never mass-quarantines the folder', async () => {
@@ -172,7 +194,7 @@ describe('runApPoll — poison message never stalls the delta token (defect: tok
 });
 
 describe('runApPoll — failure still writes the ledger + pages', () => {
-  it('drift throw → status error, ledger row written, system page fired', async () => {
+  it('drift throw → status error, ledger row written, NO page on the first failure (ADR-0147)', async () => {
     const db = newFakeDb();
     const res = await runApPoll({
       prisma: fp(db),
@@ -182,7 +204,39 @@ describe('runApPoll — failure still writes the ledger + pages', () => {
     expect(res.error).toBeTruthy();
     expect(db.pollRuns).toHaveLength(1);
     expect(db.pollRuns[0]!.status).toBe('error');
-    expect(publishNtfy).toHaveBeenCalled();
+    // 2026-12-11 19:01 PST: one transient Graph 502 paged `high`; the next poll was green.
+    expect(publishNtfy).not.toHaveBeenCalled();
+  });
+
+  it('a single transient failure after a green poll does not page (ADR-0147 D1)', async () => {
+    const db = newFakeDb({ pollRuns: [priorRun('ok', 10), priorRun('error', 20)] });
+    await runApPoll({ prisma: fp(db), transport: mockTransport({ driftOn: 'listDelta' }) });
+    expect(publishNtfy).not.toHaveBeenCalled();
+  });
+
+  it('the second failure in a row still does not page', async () => {
+    const db = newFakeDb({ pollRuns: [priorRun('error', 10), priorRun('ok', 20)] });
+    await runApPoll({ prisma: fp(db), transport: mockTransport({ driftOn: 'listDelta' }) });
+    expect(publishNtfy).not.toHaveBeenCalled();
+  });
+
+  it(`the ${AP_POLL_ERROR_PAGE_AFTER}rd failure in a row pages high, once, with the streak in the body`, async () => {
+    const db = newFakeDb({ pollRuns: failingStreakSeed() });
+    await runApPoll({ prisma: fp(db), transport: mockTransport({ driftOn: 'listDelta' }) });
+    expect(publishNtfy).toHaveBeenCalledTimes(1);
+    const arg = (publishNtfy.mock.calls[0] as unknown as [Record<string, unknown>])[0];
+    expect(arg['priority']).toBe('high');
+    expect(arg['title']).toBe('AP poll failing');
+    expect(arg['fingerprint']).toBe('ap-poll-error');
+    expect(String(arg['body'])).toContain('3 time(s) in a row');
+  });
+
+  it('auth_failed still pages on the FIRST failure (a rejected credential does not heal by retrying)', async () => {
+    const db = newFakeDb({ pollRuns: [priorRun('ok', 10)] });
+    await runApPoll({ prisma: fp(db), transport: mockTransport({ failAuth: true }) });
+    expect(publishNtfy).toHaveBeenCalledTimes(1);
+    const arg = (publishNtfy.mock.calls[0] as unknown as [Record<string, unknown>])[0];
+    expect(arg['title']).toBe('AP poll auth failed');
   });
 
   it('auth failure → status auth_failed, ledger row written', async () => {
@@ -201,6 +255,29 @@ describe('runApPoll — failure still writes the ledger + pages', () => {
       };
     const res = await runApPoll({ prisma, transport: mockTransport() });
     expect(res.status).toBe('ok'); // resolves despite the ledger write blowing up
+  });
+});
+
+describe('decideApPollFailurePage (ADR-0147 D1)', () => {
+  it('counts the streak back to the last ok run, most recent first', () => {
+    expect(decideApPollFailurePage('error', [])).toEqual({ page: false, streak: 1 });
+    expect(decideApPollFailurePage('error', [{ status: 'error' }])).toEqual({
+      page: false,
+      streak: 2,
+    });
+    expect(
+      decideApPollFailurePage('error', [{ status: 'error' }, { status: 'auth_failed' }]),
+    ).toEqual({
+      page: true,
+      streak: 3,
+    });
+    expect(decideApPollFailurePage('error', [{ status: 'ok' }, { status: 'error' }])).toEqual({
+      page: false,
+      streak: 1,
+    });
+  });
+  it('auth_failed pages at any streak', () => {
+    expect(decideApPollFailurePage('auth_failed', [{ status: 'ok' }]).page).toBe(true);
   });
 });
 

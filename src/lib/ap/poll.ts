@@ -35,6 +35,33 @@ import {
 const DEADMAN_MINUTES = 45;
 
 /**
+ * ADR-0147 D1 — consecutive failed polls (this one included) before an `error`
+ * run pages. The poll runs every 10 min, so a single upstream Graph 5xx/timeout
+ * is retried for free; 2026-12-11 19:01 PST one HTTP 502 on `messages/delta`
+ * paged `high` and the next poll was green (ADR-0037 Q3). Three in a row is
+ * ~20 min of real outage, still well inside the 45 min deadman. `auth_failed`
+ * stays a leading-edge page: a rejected credential does not heal by retrying.
+ */
+export const AP_POLL_ERROR_PAGE_AFTER = 3;
+
+/**
+ * ADR-0147 D1 — grade a failed run from the prior ledger rows, MOST RECENT FIRST,
+ * excluding the run being graded (its ledger row is written after this decision).
+ */
+export function decideApPollFailurePage(
+  status: Exclude<ApPollStatus, 'ok'>,
+  prior: readonly { status: string }[],
+): { page: boolean; streak: number } {
+  let streak = 1;
+  for (const run of prior) {
+    if (run.status === 'ok') break;
+    streak += 1;
+  }
+  if (status === 'auth_failed') return { page: true, streak };
+  return { page: streak >= AP_POLL_ERROR_PAGE_AFTER, streak };
+}
+
+/**
  * ADR-0136 Amendment 2 — at most this many intake auto-rejections per poll. Each one
  * stamps the original, writes R2 and sends a decision mail (seconds each); a batch of
  * ~28 in one poll could outrun the cron's 300 s fetch deadline, and the cron would
@@ -223,7 +250,9 @@ export async function runApPoll(ctx: RunApPollContext = {}): Promise<ApPollResul
       error = describe(err);
     }
     log('error', `[ap-poll] ${tag} FAILED (${status}) — ${error}`);
-    await pageRunFailure(status, error).catch(() => undefined);
+    await gradeAndPage(status, error).catch((e) =>
+      log('warn', `[ap-poll] ${tag} failure grading/page failed (non-fatal): ${describe(e)}`),
+    );
   }
 
   // Flush the buffered new-request notice(s) whatever the run's outcome: requests
@@ -250,6 +279,24 @@ export async function runApPoll(ctx: RunApPollContext = {}): Promise<ApPollResul
     error,
     runId,
   };
+
+  // ADR-0147 D1 — page on a sustained failure, not on one transient upstream error.
+  async function gradeAndPage(failed: Exclude<ApPollStatus, 'ok'>, message: string): Promise<void> {
+    const prior = await prisma.apPollRun.findMany({
+      orderBy: { started_at: 'desc' },
+      take: AP_POLL_ERROR_PAGE_AFTER - 1,
+      select: { status: true },
+    });
+    const verdict = decideApPollFailurePage(failed, prior);
+    if (!verdict.page) {
+      log(
+        'warn',
+        `[ap-poll] ${tag} failed run ${verdict.streak} of ${AP_POLL_ERROR_PAGE_AFTER} in a row - NOT paging yet, the next poll retries (ADR-0037 Q3)`,
+      );
+      return;
+    }
+    await pageRunFailure(failed, message, verdict.streak);
+  }
 
   // Hydrate one delta-listed message to its full body, but ONLY when it is new —
   // an already-ingested duplicate skips the Graph round-trip (it will short-circuit
@@ -289,11 +336,15 @@ export async function runApPoll(ctx: RunApPollContext = {}): Promise<ApPollResul
   }
 }
 
-async function pageRunFailure(status: ApPollStatus, message: string): Promise<void> {
+async function pageRunFailure(
+  status: Exclude<ApPollStatus, 'ok'>,
+  message: string,
+  streak: number,
+): Promise<void> {
   await publishNtfy({
     topic: 'dr3-vision-system',
-    title: status === 'auth_failed' ? 'AP poll auth failed' : 'AP poll error',
-    body: `${message}\n\nThe AP mailbox poll failed. Check the ap-poll container + the poll ledger.`,
+    title: status === 'auth_failed' ? 'AP poll auth failed' : 'AP poll failing',
+    body: `${message}\n\nThe AP mailbox poll has failed ${streak} time(s) in a row (polls every 10 min). Check the ap-poll container + the poll ledger.`,
     priority: 'high',
     tags: ['error', 'ap', status, 'dr3-vision'],
     clickUrl: 'https://noc-mastercontrol.barnardhq.com/status/dr3-vision',

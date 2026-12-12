@@ -9,6 +9,18 @@ the Pacific day the work happened, not by the commit stamp. (Two 2026-08-10
 entries were briefly headed 2026-08-11 for exactly this reason; corrected
 2026-08-10.)
 
+## 2026-12-12 — Alerts: AP poll and MyMRC drift page on a failure streak, not one transient (ADR-0147)
+
+- The AP poll paged `high` on its first failed run: 2026-12-11 19:01 PST one Graph `messages/delta` HTTP 502 paged
+  and the next poll (10 min later) was green. It now pages on the 3rd consecutive failed run, read from the
+  `ap_poll_runs` ledger, as "AP poll failing" with the streak in the body. `auth_failed` still pages on the first.
+- MyMRC contract drift paged on its leading edge with one fingerprint per feed: 2026-12-06 00:01 PST one non-JSON
+  portal response paged twice (Woodland `processed` + `outbound`), and both feeds were green at 01:00. It now pages
+  on the 2nd consecutive drift run, under one fingerprint per site (`mymrc-contract-drift:<site>`).
+- Graded and left unchanged in the same audit: the 07:30 PT `urgent` bonus t2 page (ADR-0019.1, once per site per
+  period) and "AP decision email never confirmed sent" (ADR-0126, keyed on the set of stuck ids).
+- Tests fail on the old behaviour: `src/lib/ap/poll.test.ts`, `src/lib/mymrc/sync.test.ts`.
+
 ## 2026-12-09 — AP: auto-rejected duplicates send their decision mail again (ADR-0136 Amendment 2 follow-up)
 
 - Every intake auto-reject since Amendment 2 failed to mail: 7 of 7 in production (2026-11-05 to 2026-11-30

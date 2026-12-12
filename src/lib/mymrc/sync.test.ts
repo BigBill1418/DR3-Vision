@@ -3,6 +3,7 @@ import {
   chunk,
   checkDeadman,
   computeDisappearedIds,
+  decideDriftPage,
   decideErrorPage,
   decidePage,
   DELIVERED_REDETAIL_INTERVAL_MS,
@@ -622,8 +623,34 @@ describe('syncFeed — typed failures always write a ledger row (D4)', () => {
     expect(ledgerCreate).toHaveBeenCalledTimes(1);
   });
 
-  it('PortalContractDriftError ⇒ status contract_drift + drift page + ledger', async () => {
+  it('PortalContractDriftError, FIRST in a streak ⇒ status contract_drift + ledger, NO page (ADR-0147 D2)', async () => {
+    // 2026-12-06 00:00 PST: one non-JSON portal response per feed paged `high`
+    // twice for one cause; both feeds were green at 01:00.
     const { prisma, ledgerCreate } = fakePrisma({});
+    const client = fakeClient({
+      fetchListRecordIds: vi.fn(async () => {
+        throw new PortalContractDriftError('getItems: response body was not JSON');
+      }),
+    });
+    const { pager, calls } = spyPager();
+    const res = await syncFeed({
+      prisma: prisma as unknown as P,
+      client,
+      recordFields: RF,
+      site: 'woodland',
+      feed: 'processed',
+      pager,
+      now: NOW,
+    });
+    expect(res.status).toBe('contract_drift');
+    expect(calls).toHaveLength(0);
+    expect(ledgerCreate).toHaveBeenCalledTimes(1);
+  });
+
+  it('PortalContractDriftError, SECOND in a row ⇒ one drift page, per-SITE fingerprint', async () => {
+    const { prisma, ledgerCreate } = fakePrisma({
+      recent: [{ status: 'contract_drift', started_at: new Date('2026-07-04T11:00:00Z') }],
+    });
     const client = fakeClient({
       fetchListRecordIds: vi.fn(async () => {
         throw new PortalContractDriftError('fwuid drift');
@@ -640,7 +667,9 @@ describe('syncFeed — typed failures always write a ledger row (D4)', () => {
       now: NOW,
     });
     expect(res.status).toBe('contract_drift');
+    expect(calls).toHaveLength(1);
     expect(calls[0]?.kind).toBe('contract_drift');
+    expect(calls[0]?.fingerprint).toBe('mymrc-contract-drift:eugene');
     expect(ledgerCreate).toHaveBeenCalledTimes(1);
   });
 });
@@ -867,6 +896,24 @@ const at = (iso: string): { status: SyncRunStatus; started_at: Date } => ({
 const okAt = (iso: string): { status: SyncRunStatus; started_at: Date } => ({
   status: 'ok',
   started_at: new Date(iso),
+});
+
+describe('decideDriftPage (ADR-0147 D2)', () => {
+  const drift = (iso: string): { status: SyncRunStatus; started_at: Date } => ({
+    status: 'contract_drift',
+    started_at: new Date(iso),
+  });
+  it('first drift run does not page; a second consecutive one does', () => {
+    expect(decideDriftPage([])).toEqual({ page: false, streak: 1 });
+    expect(decideDriftPage([okAt('2026-12-06T07:00:00Z')])).toEqual({ page: false, streak: 1 });
+    expect(decideDriftPage([drift('2026-12-06T08:00:00Z')])).toEqual({ page: true, streak: 2 });
+  });
+  it('an `error` run between does not count as drift', () => {
+    expect(decideDriftPage([at('2026-12-06T08:00:00Z'), drift('2026-12-06T07:00:00Z')])).toEqual({
+      page: false,
+      streak: 1,
+    });
+  });
 });
 
 describe('decideErrorPage (ADR-0037 Q3 streak grading)', () => {
