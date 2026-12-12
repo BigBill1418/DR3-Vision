@@ -157,6 +157,31 @@ export function decideErrorPage(recent: readonly { status: SyncRunStatus }[]): {
   return { page: true, priority: streak >= ERROR_ESCALATE_AFTER ? 'high' : 'default', streak };
 }
 
+/**
+ * ADR-0147 D2 — consecutive `contract_drift` runs of one site+feed before it pages.
+ *
+ * 2026-12-06 00:00 PST Woodland `processed` and `outbound` each got one
+ * "getItems: response body was not JSON" from the portal, paged `high` twice for
+ * the one cause, and both feeds were green at 01:00. A drift that is real
+ * survives the next hourly run; one that is the portal's midnight hiccup does not.
+ * The page fingerprint is per SITE (`fingerprint.contractDrift`), so the sibling
+ * feeds that drift on the same portal change are absorbed by the 24 h cooldown.
+ */
+export const DRIFT_PAGE_AFTER = 2;
+
+/** Grade a `contract_drift` run from the trailing run window, MOST RECENT FIRST. */
+export function decideDriftPage(recent: readonly { status: SyncRunStatus }[]): {
+  page: boolean;
+  streak: number;
+} {
+  let streak = 1;
+  for (const run of recent) {
+    if (run.status !== 'contract_drift') break;
+    streak += 1;
+  }
+  return { page: streak >= DRIFT_PAGE_AFTER, streak };
+}
+
 /** Active mirror ids no longer present in the latest full list. */
 export function computeDisappearedIds(
   activeIds: readonly string[],
@@ -641,6 +666,30 @@ export async function syncFeed(ctx: SyncFeedContext): Promise<SyncFeedResult> {
       .catch(() => undefined);
   }
 
+  /**
+   * ADR-0147 D2 — drift pages only when it survives the next hourly run, under a
+   * per-SITE fingerprint so one portal change is one page, not one per feed.
+   */
+  async function pageDriftStreak(message: string): Promise<void> {
+    const verdict = decideDriftPage(recentRuns);
+    if (!verdict.page) {
+      log(
+        'warn',
+        `mymrc-sync: ${tag} first contract-drift run in this streak - NOT paging yet, the next hourly run decides (ADR-0147 D2)`,
+      );
+      return;
+    }
+    await pager
+      .page({
+        kind: 'contract_drift',
+        site: ctx.site,
+        feed: ctx.feed,
+        message: `${message}\n\n${verdict.streak} consecutive contract-drift run(s) of ${ctx.site}/${ctx.feed}.`,
+        fingerprint: fingerprint.contractDrift(ctx.site),
+      })
+      .catch(() => undefined);
+  }
+
   try {
     const adapter = adapterFor(ctx.feed, ctx.prisma, resolveSiteId, started);
     const { ids, complete } = await ctx.client.fetchListRecordIds(ctx.feed);
@@ -756,7 +805,7 @@ export async function syncFeed(ctx: SyncFeedContext): Promise<SyncFeedResult> {
     } else if (err instanceof PortalContractDriftError) {
       status = 'contract_drift';
       error = describe(err);
-      await pageOnce('contract_drift', fingerprint.contractDrift(ctx.site, ctx.feed), error);
+      await pageDriftStreak(error);
     } else {
       status = 'error';
       error = describe(err);

@@ -291,7 +291,8 @@ export const ntfyPager: Pager = {
 /** Canonical fingerprints (ADR-0038 D4). */
 export const fingerprint = {
   authFailed: (site: string): string => `mymrc-auth-failed:${site}`,
-  contractDrift: (site: string, feed: FeedName): string => `mymrc-contract-drift:${site}:${feed}`,
+  // ADR-0147 D2 — per SITE: every feed reads the same portal, so one drift is one page.
+  contractDrift: (site: string): string => `mymrc-contract-drift:${site}`,
   zeroAnomaly: (site: string, feed: FeedName): string => `mymrc-zero-anomaly:${site}:${feed}`,
   deadman: (site: string, feed: FeedName): string => `mymrc-deadman:${site}:${feed}`,
   error: (site: string, feed: FeedName): string => `mymrc-error:${site}:${feed}`,

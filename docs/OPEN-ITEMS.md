@@ -19,6 +19,16 @@ item below that names Kelsey as a dependency in that light.
 
 ---
 
+## 0.NK — 2026-12-12 transient upstream failures paged `high` (ADR-0147)
+
+- NK-1 (this PR): verified-open-because `pageRunFailure` was called from the poll's catch on every failed run;
+  `ap_poll_runs` shows one isolated `error` at 2026-12-11 19:01 PST, which paged. Now pages at 3 in a row.
+- NK-2 (this PR): verified-open-because `pageOnce('contract_drift', fingerprint.contractDrift(site, feed))` paged on
+  the leading edge per feed; `mymrc_sync_runs` shows Woodland processed/outbound drift at 00:00 PST 2026-12-06 and
+  `ok` at 01:00. Now pages on the 2nd consecutive drift run, one fingerprint per site.
+- NK-3: proof after deploy is the code and tests above plus the live image sha; neither condition was induced in
+  production (that would mean breaking Graph or the portal).
+
 ## 0.NJ — 2026-12-09 auto-rejected duplicates never mailed (ADR-0136 Am.2 follow-up)
 
 - NJ-1 (this PR): verified-open-because `sendDecisionEmail` audited the stamp with `actor_user_id: req.decided_by`

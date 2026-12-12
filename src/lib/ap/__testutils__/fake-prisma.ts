@@ -873,6 +873,13 @@ export function makeFakePrisma(db: FakeDb) {
         const row = rows[0];
         return row ? pick(row, args.select) : null;
       },
+      async findMany(args: { orderBy?: AnyRecord; take?: number; select?: AnyRecord } = {}) {
+        const rows = [...db.pollRuns].sort(
+          (a, b) => b.started_at.getTime() - a.started_at.getTime(),
+        );
+        const taken = args.take === undefined ? rows : rows.slice(0, args.take);
+        return taken.map((r) => pick(r, args.select));
+      },
     },
     user: {
       async findUnique(args: { where: AnyRecord; select?: AnyRecord }) {
