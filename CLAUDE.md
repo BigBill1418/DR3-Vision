@@ -66,7 +66,7 @@ This project does not have a synchronous human reviewer for every decision. When
 - **Repo:** `BigBill1418/DR3-Vision` on GitHub
 - **Service code:** `dr3-vision`
 - **Public domain:** `dr3-vision.svdp.us`
-- **Fleet host:** CHAD-HQ (10.99.0.2 / `svdp-dev`). Co-tenant stacks on the same host today: SVDP-Guardian, SVDP-Intranet, Helix-Hub, CallVault, DroneOpsMap, LodeStar, VLM analytics. (SVDP-Site is **not** on CHAD-HQ — it migrated to BOS-HQ 2026-04-20.) DR3-Vision joins only its own compose bridge network `dr3-vision_dr3net`; there is no `SVDP-Guardian` / `SVDP-Intranet` / `SVDP-Site` shared docker network — verified `docker network ls` on CHAD-HQ 2026-08-03.
+- **Fleet host:** CHAD-HQ (10.99.0.2 / `svdp-dev`; since 2026-12-12 Proxmox VM 170 on Atlas, noc-master [ADR-0291](https://github.com/BigBill1418/NOC-Master-Control-SWARM/blob/main/docs/adr/0291-chad-hq-parked-on-atlas-as-whole-vm-while-ares-is-rebuilt.md)). Co-tenant stacks on the same host today: SVDP-Guardian, SVDP-Intranet, Helix-Hub, CallVault, DroneOpsMap, LodeStar, VLM analytics. (SVDP-Site is **not** on CHAD-HQ — it migrated to BOS-HQ 2026-04-20.) DR3-Vision joins only its own compose bridge network `dr3-vision_dr3net`; there is no `SVDP-Guardian` / `SVDP-Intranet` / `SVDP-Site` shared docker network — verified `docker network ls` on CHAD-HQ 2026-08-03.
 - **Deployment:** Docker container, swarmpilot_deployer auto-deploys from `main`
 - **Stack:** Next.js 15 App Router + TypeScript, Postgres 16 + Prisma, Auth.js v5, Tailwind + shadcn/ui, R2 storage, Playwright for MyMRC scraping
 - **V1 archive:** `legacy/` — V1 PHP code, do not touch, retained for reference only
