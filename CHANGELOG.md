@@ -9,6 +9,10 @@ the Pacific day the work happened, not by the commit stamp. (Two 2026-08-10
 entries were briefly headed 2026-08-11 for exactly this reason; corrected
 2026-08-10.)
 
+## 2026-12-12 (PST) — Docs: CHAD-HQ now runs on Atlas (Proxmox VM 170)
+
+- Docs only. CHAD-HQ (`svdp-dev`) moved on 2026-12-12 (offline 17:42-20:29 PST) from a Hyper-V VM on Ares to Proxmox VM 170 on Atlas as a whole VM (same disk, hostname, IPs, WireGuard identity, tunnels and containers). The host statement now says where the stack runs, linking noc-master [ADR-0291](https://github.com/BigBill1418/NOC-Master-Control-SWARM/blob/main/docs/adr/0291-chad-hq-parked-on-atlas-as-whole-vm-while-ares-is-rebuilt.md). Updated `CLAUDE.md` (Fleet host) and `docs/FLEET-DEPLOYMENT.md` (Target environment). No code, config or deploy change.
+
 ## 2026-12-12 — Alerts: AP poll and MyMRC drift page on a failure streak, not one transient (ADR-0147)
 
 - The AP poll paged `high` on its first failed run: 2026-12-11 19:01 PST one Graph `messages/delta` HTTP 502 paged

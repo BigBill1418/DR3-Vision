@@ -4,7 +4,7 @@ This document covers everything needed to deploy DR3-Vision to the BarnardHQ fle
 
 ## Target environment
 
-- **Host:** CHAD-HQ (10.99.0.2 / `svdp-dev`)
+- **Host:** CHAD-HQ (10.99.0.2 / `svdp-dev`). Since 2026-12-12 CHAD-HQ (`svdp-dev`, LAN 10.0.2.205, WG 10.99.0.2) is Proxmox VM 170 (`chad-hq`) on Atlas (Dell PowerEdge R740), moved whole from the Hyper-V host Ares while Ares is rebuilt; hostname, IPs, disk, tunnels and containers are unchanged. See noc-master [ADR-0291](https://github.com/BigBill1418/NOC-Master-Control-SWARM/blob/main/docs/adr/0291-chad-hq-parked-on-atlas-as-whole-vm-while-ares-is-rebuilt.md) and the [move runbook](https://github.com/BigBill1418/NOC-Master-Control-SWARM/blob/main/docs/runbooks/chad-hq-to-atlas-move.md).
 - **Public hostname:** `dr3-vision.svdp.us`
 - **Tunnel:** Cloudflare Tunnel — a per-service `cloudflared` sidecar inside this
   compose project (tunnel `3999bb3b-7f86-4896-8f8c-77ef27f8f2cf`), so it rolls
