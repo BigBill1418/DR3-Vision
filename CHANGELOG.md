@@ -9,6 +9,18 @@ the Pacific day the work happened, not by the commit stamp. (Two 2026-08-10
 entries were briefly headed 2026-08-11 for exactly this reason; corrected
 2026-08-10.)
 
+## 2026-12-19 (PST) — Host move to svdp-apps: metrics bind and trace export follow the host
+
+- `docker-compose.yml`: the WG-only `/metrics` bind is `${DR3_WG_IP:-10.99.0.14}:9469` instead of the literal
+  CHAD-HQ IP. DR3 moved from CHAD-HQ (`svdp-dev`, 10.99.0.2) to svdp-apps (ARES VM 200, 10.99.0.14) on
+  2026-12-19; the bind was held up only by the move kit's host-local override. Prometheus already scrapes
+  10.99.0.14:9469 (up).
+- Trace export (host-local `~/.dr3-vision-secrets/obs.env`, not in git): `TEMPO_ENDPOINT` still pointed at
+  CHAD's collector after the move, so app and job traces depended on CHAD staying up. Repointed to svdp-apps'
+  own Alloy (`http://10.99.0.14:4318/v1/traces`, which forwards to Tempo on BOS); app, 23 job containers and
+  migrate recreated 2026-12-19 ~23:05 PST. Proof: fresh `dr3-vision` traces in Tempo after the change, and no
+  container on svdp-apps carries 10.99.0.2 in its environment.
+
 ## 2026-12-12 (PST) — Docs: CHAD-HQ now runs on Atlas (Proxmox VM 170)
 
 - Docs only. CHAD-HQ (`svdp-dev`) moved on 2026-12-12 (offline 17:42-20:29 PST) from a Hyper-V VM on Ares to Proxmox VM 170 on Atlas as a whole VM (same disk, hostname, IPs, WireGuard identity, tunnels and containers). The host statement now says where the stack runs, linking noc-master [ADR-0291](https://github.com/BigBill1418/NOC-Master-Control-SWARM/blob/main/docs/adr/0291-chad-hq-parked-on-atlas-as-whole-vm-while-ares-is-rebuilt.md). Updated `CLAUDE.md` (Fleet host) and `docs/FLEET-DEPLOYMENT.md` (Target environment). No code, config or deploy change.

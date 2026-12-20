@@ -173,7 +173,7 @@ services:
       - path: /home/bbarnard065/.dr3-vision-secrets/m365.env
         required: false
       # T-123 observability export (added 2026-06-06). TEMPO_ENDPOINT (OTel
-      # traces → local CHAD alloy OTLP → Tempo on BOS) + GLITCHTIP_DSN (error
+      # traces → this host's alloy OTLP, svdp-apps 10.99.0.14:4318 → Tempo on BOS) + GLITCHTIP_DSN (error
       # tracking, GlitchTip project 26) + OTEL_TRACE_SAMPLE_RATE. Optional /
       # fail-open: tracing + error-reporting simply no-op when absent.
       - path: /home/bbarnard065/.dr3-vision-secrets/obs.env
@@ -244,11 +244,12 @@ services:
       # tunnel path is NOT a viable scrape route: `src/app/metrics/route.ts`
       # 404s any request carrying a `cf-connecting-ip` header, so /metrics is
       # reachable ONLY off-tunnel. InfraWatch's Prometheus (on BOS-HQ) reaches
-      # this WG IP directly. Bound to 10.99.0.2 (CHAD WG) — NEVER 0.0.0.0 — so
+      # this WG IP directly. Bound to DR3_WG_IP (svdp-apps WG 10.99.0.14 since the
+      # 2026-12-19 ARES move; CHAD-HQ 10.99.0.2 before) — NEVER 0.0.0.0 — so
       # the app's full surface is not published to the public host interface;
       # the public ingress stays exclusively through the cloudflared sidecar.
       # The /metrics IP-header guard is the auth boundary (no bearer token).
-      - '10.99.0.2:9469:3000'
+      - '${DR3_WG_IP:-10.99.0.14}:9469:3000'
     depends_on:
       postgres:
         condition: service_healthy
