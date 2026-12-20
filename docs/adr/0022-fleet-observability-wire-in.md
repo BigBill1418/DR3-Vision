@@ -490,6 +490,28 @@ truncates that address (IPv4 last octet, IPv6 to /48); it never removes it. No S
 **Cleanup.** The 54 stored addresses in project 26 were removed (`user.ip_address` deleted) by explicit id in one
 transaction with a count assertion, together with the Helix mobile events (OPEN-ITEMS 0.NI).
 
+## Amendment 4 — 2026-12-20: no tracing in GlitchTip at all (`tracesSampleRate: 0` turned it on)
+
+**Status:** Accepted (this PR).
+
+**What was wrong.** Both init paths set `tracesSampleRate: 0`, read as "no transactions". In `@sentry/core` 10
+(`utils/hasSpansEnabled.js`) tracing is on whenever `tracesSampleRate != null`, and `tracing/sampling.js` lets an
+inherited parent decision win over the rate: a request carrying a `sentry-trace` header with sampled=1 continues
+the trace and is sent as a transaction with its URL, query string and headers. `beforeSendTransaction` ran
+`scrubTransaction` (Am. 3), so the exposure was narrower than the raw SDK, but a transaction GlitchTip never
+needed was still possible on demand from outside. Found fleet-wide 2026-12-19 (SVDP-Chancery ADR-0030, PR #236
+review, reproduced on sentry-sdk for Python; the JS sampler has the same parent rule).
+
+**Decision.**
+
+1. Neither `browserInitOptions` nor `glitchTipInitOptions` carries a `tracesSampleRate` (or `tracesSampler`) key,
+   so `hasSpansEnabled` is false. Tempo stays the only trace store (§1).
+2. `beforeSendTransaction` is `dropTransaction` (returns null) on both paths, the second guard if a later change
+   re-adds a rate. `scrubTransaction` is kept and tested for a future deliberate tracing decision; switching
+   transactions back on is that decision, not a config tweak.
+3. Tests: the SDK's own `hasSpansEnabled` is asserted true for `{ tracesSampleRate: 0 }` and false for both option
+   sets; a transaction carrying a sampled `sentry-trace` header and a query string is dropped on both paths.
+
 ## References
 
 - ADR-0001 (Tech stack — observability mentioned as fleet-standard)

@@ -10,7 +10,7 @@
 //
 // DIVISION OF LABOR with the existing ntfy publisher (src/lib/ntfy.ts):
 //   - GlitchTip captures EVERY error (handled + unhandled), all roles, browseable
-//     in the fleet UI. tracesSampleRate is 0 — Tempo owns traces (ADR-0022 §1).
+//     in the fleet UI. No tracing in GlitchTip — Tempo owns traces (ADR-0022 §1, Am. 4).
 //   - ntfy fires only for system-level incidents, only to Bill, mobile-push.
 // The two are complementary and gate independently.
 
@@ -314,8 +314,8 @@ export const scrubEvent = ((event: SentryErrorEvent): SentryErrorEvent | null =>
  * project rate limit is the backstop.
  */
 /**
- * Transactions get the same scrub as errors (ADR-0022 Amendment 3). tracesSampleRate is 0 today, so none
- * are sent; this keeps a later sample-rate change from shipping an unscrubbed user, URL or IP.
+ * Transactions get the same scrub as errors (ADR-0022 Amendment 3). Since Amendment 4 no transaction is
+ * sent at all (`dropTransaction` below); this scrub is kept for any future, deliberate tracing decision.
  */
 const isUrlDataKey = (k: string) => k === 'url' || k === 'url.full' || k.endsWith('.url');
 
@@ -339,6 +339,15 @@ export const scrubTransaction = ((event: SentryTransactionEvent): SentryTransact
   }
   return out;
 }) as BeforeSendTransaction;
+
+/**
+ * ADR-0022 Amendment 4: GlitchTip is errors-only, so every transaction is dropped. The init options also
+ * carry NO `tracesSampleRate` key: any value, even 0, turns spans on in @sentry/core 10
+ * (`hasSpansEnabled` = `tracesSampleRate != null`), and a request whose incoming `sentry-trace` header
+ * says sampled=1 then inherits that decision (`sampling.js`: parentSampled wins over the rate) and
+ * sends a transaction carrying the URL, query and headers. This hook is the second guard.
+ */
+export const dropTransaction = (() => null) as BeforeSendTransaction;
 
 export function createRateLimiter(max: number, windowMs: number, now: () => number = Date.now) {
   const sent: number[] = [];
@@ -375,16 +384,16 @@ export function browserInitOptions(dsn: string | undefined): BrowserOptions | nu
     environment: process.env.NODE_ENV,
     release: process.env.DR3_BUILD_SHA ?? 'dev',
     // Every error, once: the SDK's default Dedupe integration drops an identical
-    // consecutive event, and the limiter caps volume. Traces are Tempo's job.
+    // consecutive event, and the limiter caps volume. Traces are Tempo's job: no
+    // tracesSampleRate key at all (ADR-0022 Amendment 4; see dropTransaction).
     sampleRate: 1,
-    tracesSampleRate: 0,
     sendDefaultPii: false,
     // Scrub FIRST so the limiter never holds an unscrubbed event.
     beforeSend: (event) => {
       const clean = scrubEvent(event);
       return clean && limit(clean);
     },
-    beforeSendTransaction: scrubTransaction,
+    beforeSendTransaction: dropTransaction,
     beforeBreadcrumb: scrubBreadcrumb,
   };
 }
@@ -404,15 +413,15 @@ export function glitchTipInitOptions(): NodeOptions | null {
     // replaces). Before ADR-0146 this read GIT_SHA only, which is unset in prod, so every
     // server event carried release "dev" (86 of 121 project-26 events, 30 d to 2026-11-30).
     release: process.env['GIT_SHA'] ?? process.env.DR3_BUILD_SHA ?? 'dev',
-    // Tempo handles traces (ADR-0022 §1); GlitchTip is errors-only.
-    tracesSampleRate: 0,
+    // Tempo handles traces (ADR-0022 §1); GlitchTip is errors-only. No tracesSampleRate key:
+    // even 0 turns tracing on and a sampled incoming header continues it (Amendment 4).
     // Sentry 10 ships its own OpenTelemetry setup. We run our own NodeSDK
     // (instrumentation.ts) and export to Tempo, so disable Sentry's to avoid a
     // duplicate global TracerProvider registration.
     skipOpenTelemetrySetup: true,
     sendDefaultPii: false,
     beforeSend: scrubEvent,
-    beforeSendTransaction: scrubTransaction,
+    beforeSendTransaction: dropTransaction,
     beforeBreadcrumb: scrubBreadcrumb,
   };
 }

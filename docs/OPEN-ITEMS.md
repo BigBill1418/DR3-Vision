@@ -19,6 +19,15 @@ item below that names Kelsey as a dependency in that light.
 
 ---
 
+## 0.NL — 2026-12-20 a sampled trace header could make GlitchTip store a transaction (ADR-0022 Am.4)
+
+- NL-1 (this PR): verified-open-because `origin/main` `3d56ced` set `tracesSampleRate: 0` in
+  `src/lib/observability/sentry.ts` (browser and server) and `@sentry/core` 10.66 `hasSpansEnabled` is
+  `tracesSampleRate != null`, with an inherited sampled parent winning in `tracing/sampling.js`. Key removed,
+  every transaction dropped; regression tests pin the SDK predicate.
+- NL-2: live proof after deploy = served image sha equals the merge sha, and a live request with a sampled
+  `sentry-trace` header adds no transaction to GlitchTip project 26 (counts only).
+
 ## 0.NK — 2026-12-12 transient upstream failures paged `high` (ADR-0147)
 
 - NK-1 (this PR): verified-open-because `pageRunFailure` was called from the poll's catch on every failed run;
