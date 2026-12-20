@@ -1,6 +1,7 @@
 // ADR-0022 Amendment 1 — the GlitchTip scrubbing policy shared by the browser
 // (floor tablets) and server inits, plus the browser volume cap. Synthetic data only.
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { hasSpansEnabled } from '@sentry/core';
 import {
   BROWSER_MAX_EVENTS_PER_MINUTE,
   MAX_SCRUB_TEXT,
@@ -11,6 +12,7 @@ import {
   scrubBreadcrumb,
   scrubEvent,
   scrubTransaction,
+  dropTransaction,
   scrubText,
   scrubUrl,
   type SentryBreadcrumb,
@@ -354,7 +356,7 @@ describe('browserInitOptions', () => {
     const o = browserInitOptions(DSN)!;
     expect(o.dsn).toBe(DSN);
     expect(o.sampleRate).toBe(1);
-    expect(o.tracesSampleRate).toBe(0);
+    expect('tracesSampleRate' in o).toBe(false);
     expect(o.sendDefaultPii).toBe(false);
     expect(o.beforeBreadcrumb).toBe(scrubBreadcrumb);
     const send = o.beforeSend!;
@@ -374,8 +376,39 @@ describe('glitchTipInitOptions (server) shares the scrub', () => {
     vi.stubEnv('GLITCHTIP_DSN', DSN);
     const o = glitchTipInitOptions()!;
     expect(o.beforeSend).toBe(scrubEvent);
-    expect(o.beforeSendTransaction).toBe(scrubTransaction);
+    expect(o.beforeSendTransaction).toBe(dropTransaction);
     expect(o.sendDefaultPii).toBe(false);
+  });
+});
+
+// ADR-0022 Amendment 4: `tracesSampleRate: 0` turned tracing ON (@sentry/core hasSpansEnabled is
+// `tracesSampleRate != null`), so a request with a sampled `sentry-trace` header continued the trace
+// and sent a transaction carrying URL, query and headers. No rate key at all, and every transaction dropped.
+describe('no tracing in GlitchTip (a sampled incoming trace header sends nothing)', () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  it('the SDK predicate itself: 0 is ON, an absent key is OFF', () => {
+    expect(hasSpansEnabled({ tracesSampleRate: 0 })).toBe(true);
+    expect(hasSpansEnabled({})).toBe(false);
+  });
+
+  it('browser and server options leave tracing off and drop every transaction', () => {
+    vi.stubEnv('GLITCHTIP_DSN', DSN);
+    for (const o of [browserInitOptions(DSN)!, glitchTipInitOptions()!]) {
+      expect('tracesSampleRate' in o).toBe(false);
+      expect('tracesSampler' in o).toBe(false);
+      expect(hasSpansEnabled(o)).toBe(false);
+      expect(o.beforeSendTransaction).toBe(dropTransaction);
+      const tx = {
+        type: 'transaction',
+        transaction: '/api/x',
+        request: {
+          url: 'https://dr3-vision.svdp.us/api/x?pin=1234',
+          headers: { 'sentry-trace': 'a-b-1' },
+        },
+      } as unknown as Parameters<typeof dropTransaction>[0];
+      expect(dropTransaction(tx, {})).toBeNull();
+    }
   });
 });
 
@@ -420,7 +453,7 @@ describe('user.ip_address never leaves the app (ADR-0022 Am.3)', () => {
     expect(scrubEvent(ev)!.user).toBeUndefined();
   });
 
-  it('transactions get the same scrub on the browser and server paths', () => {
+  it('transactions are dropped on the browser and server paths (Am.4), and the kept scrub still cleans one', () => {
     vi.stubEnv('GLITCHTIP_DSN', DSN);
     try {
       const tx = {
@@ -433,11 +466,12 @@ describe('user.ip_address never leaves the app (ADR-0022 Am.3)', () => {
         browserInitOptions(DSN)!.beforeSendTransaction!,
         glitchTipInitOptions()!.beforeSendTransaction!,
       ]) {
-        const out = send(structuredClone(tx), {}) as SentryTransactionEvent;
-        const s = JSON.stringify(out);
-        for (const leak of ['203.0.113.7', TOKEN, '4821', '?', '#x']) expect(s).not.toContain(leak);
-        expect(out.user).toEqual({ id: 'u-test-1' });
+        expect(send(structuredClone(tx), {})).toBeNull();
       }
+      const out = scrubTransaction(structuredClone(tx), {}) as SentryTransactionEvent;
+      const s = JSON.stringify(out);
+      for (const leak of ['203.0.113.7', TOKEN, '4821', '?', '#x']) expect(s).not.toContain(leak);
+      expect(out.user).toEqual({ id: 'u-test-1' });
     } finally {
       vi.unstubAllEnvs();
     }

@@ -22,6 +22,6 @@ if (options) {
 }
 
 // Required by @sentry/nextjs 10 for App Router navigation instrumentation (the
-// build warns without it). tracesSampleRate is 0, so this records no spans; it is
+// build warns without it). tracing is off (no tracesSampleRate, ADR-0022 Am. 4), so this records no spans; it is
 // a no-op when Sentry was not initialised.
 export const onRouterTransitionStart = Sentry.captureRouterTransitionStart;

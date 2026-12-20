@@ -9,6 +9,15 @@ the Pacific day the work happened, not by the commit stamp. (Two 2026-08-10
 entries were briefly headed 2026-08-11 for exactly this reason; corrected
 2026-08-10.)
 
+## 2026-12-20 (PST) — GlitchTip carries no transactions (ADR-0022 Amendment 4)
+
+- `src/lib/observability/sentry.ts`: the browser and server Sentry options no longer set `tracesSampleRate: 0`.
+  Any value, even 0, turns tracing on in `@sentry/core` 10, and a request with a sampled `sentry-trace` header
+  then inherits that decision and sends a transaction (URL, query, headers). No rate key now, and
+  `beforeSendTransaction` drops every transaction (`dropTransaction`). Tempo remains the trace store.
+- Tests (`sentry.test.ts`): the SDK predicate is pinned (0 = on, absent = off); both option sets leave tracing off
+  and drop a transaction carrying a sampled header and a query string. OPEN-ITEMS 0.NL.
+
 ## 2026-12-19 (PST) — Host move to svdp-apps: metrics bind and trace export follow the host
 
 - `docker-compose.yml`: the WG-only `/metrics` bind is `${DR3_WG_IP:-10.99.0.14}:9469` instead of the literal
