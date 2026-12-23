@@ -9,6 +9,12 @@ This document reflects the addendum **as built** on branch `sprint-2-addendum`
 (Waves A–D, T-201 … T-215; tsc clean, 648 tests, lint clean). Where the original
 draft listed open options, this runbook records the decisions Bill actually made.
 
+> **Calendar from 2026-12-22 (ADR-0019.8).** Pay periods now run **Monday to Sunday**, 14 days, after one 13-day
+> period (Tue 2026-12-22 to Sun 2027-01-03). The Tuesday to Monday dates below describe the 2026 calendar and the June
+> 2026 cutover. The close runs daily at 07:00 PT and closes a period the morning after it ends, so on **Monday**. The
+> sign-off day for periods ending on Sunday is tracked in OPEN-ITEMS 0.NM (NM-2). The calendar is loaded by hand each
+> year: **2028 must be loaded before 2027-12-20**, and nothing warns when it runs out.
+
 **Who does this:** Bill, with a SVdP M365 admin on standby only if an Entra
 account needs fixing.
 
@@ -463,12 +469,14 @@ If a critical bug appears post-cutover:
 
 - ADR-0019.1 — Bi-weekly pay-period cadence and signature timing
   (`docs/adr/0019.1-bonus-cadence-bi-weekly.md`)
+- ADR-0019.8 — 2027 pay calendar, Monday to Sunday
+  (`docs/adr/0019.8-2027-pay-calendar-monday-sunday.md`)
 - ADR-0019.2 — Eugene site enablement for Bonus Management
   (`docs/adr/0019.2-bonus-eugene-site-enablement.md`)
 - ADR-0019 — Bonus Management System (`docs/adr/0019-bonus-management-system.md`)
 - ADR-0021 — M365 Graph mail-send (`docs/adr/0021-m365-graph-mail-send.md`)
 - `docs/operator/m365-mail-send-setup.md` — payroll delivery credential setup
 - `docs/SPRINT-2-ADDENDUM.md` — ticket breakdown (T-201 … T-215)
-- `prisma/seed/bonus_pay_periods_2026.csv` — all 26 periods × 2 sites
+- `prisma/seed/bonus_pay_periods_2026.csv`, `bonus_pay_periods_2027.csv` — 26 periods × 2 sites each
 - `prisma/seed/bonus_signature_chains.csv` — both signature chains
 - `prisma/migrations/20260606_bi_weekly_pay_periods/migration.sql` — the migration

@@ -817,12 +817,12 @@ describe('T-211 — Woodland Period 12 → 13 close-and-sign cycle', () => {
     triggerPayrollDelivery('wl-p12');
     await flushPayrollDelivery('wl-p12');
     expect(generateBonusPdf).toHaveBeenCalledWith('wl-p12');
-    // filename / subject ym derive from period_start (Tue May 26) → 2026-05.
+    // filename / subject carry the period number, year and dates (ADR-0019.8).
     expect(sendPayrollPdf).toHaveBeenCalledWith(
       expect.objectContaining({
         monthId: 'wl-p12',
-        filename: 'bonus-2026-05.pdf',
-        subject: 'Woodland processor bonus — 2026-05',
+        filename: 'bonus-2026-period-12-2026-05-26-to-2026-06-08.pdf',
+        subject: 'Woodland processor bonus — Period 12, 2026 (May 26, 2026 – Jun 8, 2026)',
       }),
     );
     // Test payroll recipient received the PDF (mocked), and the send is audited.

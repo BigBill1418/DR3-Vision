@@ -67,7 +67,10 @@ vi.mock('@/lib/bonus/state-machine', () => ({
 interface MonthRow {
   id: string;
   pdf_storage_key: string | null;
+  period_number: number;
+  period_year: number;
   period_start: Date;
+  period_end: Date;
   amended_from_period_id: string | null;
   site: { name: string };
 }
@@ -103,7 +106,10 @@ function aMonth(over: Partial<MonthRow> = {}): MonthRow {
   return {
     id: 'm1',
     pdf_storage_key: 'pdfs/bonus/WOOD/2026-06/abcd1234.pdf',
+    period_number: 13,
+    period_year: 2026,
     period_start: new Date('2026-06-09'),
+    period_end: new Date('2026-06-22'),
     amended_from_period_id: null,
     site: { name: 'DR3 Woodland' },
     ...over,
@@ -137,6 +143,27 @@ describe('triggerPayrollDelivery — happy path', () => {
     expect(assertPayoutReconciles).toHaveBeenCalledWith('m1');
     expect(assertNotSuspectedWrongZero).toHaveBeenCalled();
     expect(publishNtfy).not.toHaveBeenCalled();
+  });
+
+  // ADR-0019.8: 2027 period 1 starts 2026-12-22, so a start-month name made it
+  // identical to 2026 period 26 in payroll's mailbox.
+  it('names the period by number, payroll year and dates', async () => {
+    monthRow = aMonth({
+      period_number: 1,
+      period_year: 2027,
+      period_start: new Date('2026-12-22'),
+      period_end: new Date('2027-01-03'),
+    });
+    triggerPayrollDelivery('m1');
+    await vi.waitFor(() => expect(sendPayrollPdf).toHaveBeenCalled());
+    const label = 'Period 1, 2027 (Dec 22, 2026 – Jan 3, 2027)';
+    expect(sendPayrollPdf).toHaveBeenCalledWith(
+      expect.objectContaining({
+        filename: 'bonus-2027-period-01-2026-12-22-to-2027-01-03.pdf',
+        subject: `Woodland processor bonus — ${label}`,
+        htmlBody: `<p>The signed Woodland processor bonus report for ${label} is attached.</p>`,
+      }),
+    );
   });
 });
 

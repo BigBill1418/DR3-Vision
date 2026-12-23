@@ -46,6 +46,7 @@ interface FakeMonth {
   id: string;
   site_id: string;
   period_start: Date;
+  period_end: Date;
   state: string;
   facility_signed_by_user_id: string | null;
   ops_signed_by_user_id: string | null;
@@ -129,7 +130,8 @@ function fakeDb(opts: {
 const month = (over: Partial<FakeMonth> = {}): FakeMonth => ({
   id: 'm1',
   site_id: WOODLAND,
-  period_start: new Date(Date.UTC(2026, 8, 1)), // September 2026
+  period_start: new Date(Date.UTC(2026, 11, 22)),
+  period_end: new Date(Date.UTC(2027, 0, 3)),
   state: 'pending_signatures',
   facility_signed_by_user_id: null,
   ops_signed_by_user_id: null,
@@ -238,6 +240,15 @@ describe('notifyPendingSigner — who gets prompted', () => {
 });
 
 describe('notifyPendingSigner — site-aware email copy', () => {
+  it('names the period by its dates, not its start month (ADR-0019.8)', async () => {
+    const { db } = fakeDb({ month: month(), users: [JANETTE, MORENA] });
+    await notifyPendingSigner('m1', db as never);
+    const mail = sendSystemEmail.mock.calls[0]![0] as { subject: string; htmlBody: string };
+    expect(mail.subject).toBe('[DR3 Bonus] Signature needed — Dec 22, 2026 – Jan 3, 2027');
+    expect(mail.htmlBody).toContain('Dec 22, 2026 – Jan 3, 2027');
+    expect(mail.htmlBody).not.toContain('December 2026');
+  });
+
   it('Woodland period → email body says "DR3 Woodland", not Eugene', async () => {
     const { db } = fakeDb({ month: month(), users: [JANETTE, MORENA] });
     await notifyPendingSigner('m1', db as never);

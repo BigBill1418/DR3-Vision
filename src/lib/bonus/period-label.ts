@@ -40,3 +40,26 @@ export function periodLabel(p: {
 export function periodShortLabel(p: { period_number: number }): string {
   return `Period ${p.period_number}`;
 }
+
+interface PayrollPeriod {
+  period_number: number;
+  period_year: number;
+  period_start: Date;
+  period_end: Date;
+}
+
+/**
+ * Payroll-facing name (ADR-0019.8): "Period 1, 2027 (Dec 22, 2026 – Jan 3, 2027)".
+ * Carries the payroll year because a period can start in the previous calendar
+ * year, and two periods can start in the same month.
+ */
+export function payrollReportLabel(p: PayrollPeriod): string {
+  return `Period ${p.period_number}, ${p.period_year} (${payPeriodRange(p.period_start, p.period_end)})`;
+}
+
+/** Signed-report filename: "bonus-2027-period-01-2026-12-22-to-2027-01-03.pdf". */
+export function payrollReportFilename(p: PayrollPeriod): string {
+  const iso = (d: Date) => d.toISOString().slice(0, 10);
+  const n = String(p.period_number).padStart(2, '0');
+  return `bonus-${p.period_year}-period-${n}-${iso(p.period_start)}-to-${iso(p.period_end)}.pdf`;
+}

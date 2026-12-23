@@ -37,6 +37,7 @@ import { prisma } from '@/lib/prisma';
 import { generateBonusPdf, PayoutReconciliationError } from '@/lib/bonus/pdf';
 import { bareSiteName } from '@/lib/bonus/pdf-data';
 import { sendPayrollPdf } from '@/lib/m365-mail';
+import { payrollReportFilename, payrollReportLabel } from '@/lib/bonus/period-label';
 import { transitionMonth, TransitionError } from '@/lib/bonus/state-machine';
 import { assertPayoutReconciles, assertNotSuspectedWrongZero } from '@/lib/bonus/reconcile-fetch';
 import { publishNtfy } from '@/lib/ntfy';
@@ -109,7 +110,10 @@ export function triggerPayrollDelivery(monthId: string): void {
         where: { id: monthId },
         select: {
           pdf_storage_key: true,
+          period_number: true,
+          period_year: true,
           period_start: true,
+          period_end: true,
           amended_from_period_id: true,
           // Site-aware subject/body (Eugene must read "Eugene", not "Woodland").
           // `sites.name` is seeded with the "DR3 " prefix; bareSiteName strips it
@@ -206,17 +210,15 @@ export function triggerPayrollDelivery(monthId: string): void {
         return;
       }
 
-      const ym = `${month.period_start.getUTCFullYear()}-${String(
-        month.period_start.getUTCMonth() + 1,
-      ).padStart(2, '0')}`;
+      const label = payrollReportLabel(month);
       const site = bareSiteName(month.site.name);
       const isAmendment = month.amended_from_period_id !== null;
       const sendResult = await sendPayrollPdf({
         monthId,
         pdfBuffer,
-        filename: `bonus-${ym}.pdf`,
-        subject: `${isAmendment ? '[AMENDED] ' : ''}${site} processor bonus — ${ym}`,
-        htmlBody: `<p>The signed ${site} processor bonus report for ${ym} is attached.</p>`,
+        filename: payrollReportFilename(month),
+        subject: `${isAmendment ? '[AMENDED] ' : ''}${site} processor bonus — ${label}`,
+        htmlBody: `<p>The signed ${site} processor bonus report for ${label} is attached.</p>`,
         isAmendment,
       });
 

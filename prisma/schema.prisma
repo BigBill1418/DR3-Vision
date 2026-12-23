@@ -2133,11 +2133,11 @@ model BonusPayPeriod {
   // ─── Period identity (NEW columns per ADR-0019.1) ──────────────────
   period_number Int // 1..26
   period_year   Int // e.g. 2026
-  pay_date      DateTime @db.Date // Fri, ~4 days after period_end
+  pay_date      DateTime @db.Date // from the HR calendar; normally the Friday after period_end
 
   // ─── Boundaries (was month_start / month_end) ──────────────────────
-  period_start DateTime            @db.Date // Tue
-  period_end   DateTime            @db.Date // Mon (14 days after period_start, inclusive boundary)
+  period_start DateTime            @db.Date // Tue through 2027 P1, Mon from 2027 P2 (ADR-0019.8)
+  period_end   DateTime            @db.Date // inclusive; Mon through 2026 P26, Sun from 2027 P1 (ADR-0019.8)
   state        BonusPayPeriodState @default(draft)
 
   // ─── Facility signature (was janette_*; facility manager attestation) ──

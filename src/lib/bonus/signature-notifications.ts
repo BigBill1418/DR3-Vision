@@ -28,6 +28,7 @@
 // audited as actor_label 'system:signature-request'. Fires once at the transition
 // (no polling), so no de-dup state is needed; reminder re-sends are out of scope for V2.
 
+import { payPeriodRange } from '@/lib/bonus/period-label';
 import { prisma } from '@/lib/prisma';
 import { sendSystemEmail } from '@/lib/m365-mail';
 import { writeAudit } from '@/lib/audit';
@@ -69,6 +70,7 @@ export interface SignatureMonthRow {
   id: string;
   site_id: string;
   period_start: Date;
+  period_end: Date;
   state: string;
   facility_signed_by_user_id: string | null;
   ops_signed_by_user_id: string | null;
@@ -112,16 +114,8 @@ function unsignedSlot(month: SignatureMonthRow): SignatureSlot | null {
   return null;
 }
 
-function monthLabel(monthStart: Date): string {
-  return new Intl.DateTimeFormat('en-US', {
-    year: 'numeric',
-    month: 'long',
-    timeZone: 'UTC',
-  }).format(monthStart);
-}
-
 function buildEmail(slot: SignatureSlot, month: SignatureMonthRow) {
-  const label = monthLabel(month.period_start);
+  const label = payPeriodRange(month.period_start, month.period_end);
   const url = `${APP_BASE_URL}/bonus/months/${month.id}`;
   // Site-aware copy: derive the display name from the period's site so Eugene
   // reads "Eugene" and Woodland stays "Woodland". `sites.name` carries the
@@ -157,6 +151,7 @@ export async function notifyPendingSigner(
       id: true,
       site_id: true,
       period_start: true,
+      period_end: true,
       state: true,
       facility_signed_by_user_id: true,
       ops_signed_by_user_id: true,

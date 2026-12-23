@@ -25,6 +25,7 @@ interface MockMonth {
   id: string;
   site_id: string;
   period_start: Date;
+  period_end: Date;
   state: string;
   total_payout_cents: number | null;
   facility_signed_by_user_id: string | null;
@@ -83,6 +84,7 @@ function addMonth(opts: {
     id: `month-${++idCounter}`,
     site_id: opts.site_id ?? WOODLAND,
     period_start: um(opts.year, opts.month0),
+    period_end: new Date(Date.UTC(opts.year, opts.month0, 14)),
     state: opts.state ?? 'paid',
     total_payout_cents: opts.total_payout_cents ?? null,
     facility_signed_by_user_id: opts.facility ?? null,
@@ -201,6 +203,7 @@ function dayBonus(count: number): number {
 
 // A fixed "now" so window math is deterministic regardless of when tests run.
 const NOW = new Date(Date.UTC(2026, 5, 15)); // 2026-06-15
+const TOMORROW = new Date(Date.UTC(2026, 5, 16));
 
 describe('parsePayPeriodFilter', () => {
   it('narrows known values and defaults unknowns to all (ADR-0019 §8 Am.)', () => {
@@ -221,17 +224,24 @@ describe('payPeriodWindow', () => {
   it('current = the anchor UTC month', () => {
     const w = payPeriodWindow('current', NOW);
     expect(w.gte).toEqual(new Date(Date.UTC(2026, 5, 1)));
-    expect(w.lt).toEqual(new Date(Date.UTC(2026, 6, 1)));
+    expect(w.lt).toEqual(TOMORROW);
   });
   it('year = the anchor UTC calendar year', () => {
     const w = payPeriodWindow('year', NOW);
     expect(w.gte).toEqual(new Date(Date.UTC(2026, 0, 1)));
-    expect(w.lt).toEqual(new Date(Date.UTC(2027, 0, 1)));
+    expect(w.lt).toEqual(TOMORROW);
   });
-  it('all = unbounded', () => {
+  it('all = no lower bound, and nothing that has not started', () => {
     const w = payPeriodWindow('all', NOW);
     expect(w.gte).toBeUndefined();
-    expect(w.lt).toBeUndefined();
+    expect(w.lt).toEqual(TOMORROW);
+  });
+  it('includes a period starting today and excludes one starting tomorrow', () => {
+    for (const f of MONTH_FILTERS) {
+      const { lt } = payPeriodWindow(f, NOW);
+      expect(NOW.getTime()).toBeLessThan(lt.getTime());
+      expect(TOMORROW.getTime()).not.toBeLessThan(lt.getTime());
+    }
   });
 });
 
@@ -260,6 +270,24 @@ describe('listBonusPayPeriods — filters', () => {
     addMonth({ year: 2025, month0: 8 });
     const rows = await listBonusPayPeriods(WOODLAND, 'all', NOW);
     expect(rows.map((r) => r.monthStart)).toEqual([um(2026, 5), um(2025, 8), um(2024, 1)]);
+  });
+});
+
+describe('listBonusPayPeriods — pre-loaded calendar (ADR-0019.8)', () => {
+  it('leaves out periods that have not started, on every filter', async () => {
+    const started = addMonth({ year: 2026, month0: 5, state: 'draft' });
+    addMonth({ year: 2026, month0: 6, state: 'draft' }); // same year, not started
+    addMonth({ year: 2027, month0: 0, state: 'draft' });
+    for (const f of MONTH_FILTERS) {
+      const rows = await listBonusPayPeriods(WOODLAND, f, NOW);
+      expect(rows.map((r) => r.id)).toEqual([started.id]);
+    }
+  });
+
+  it('labels a row with its dates, not its start month', async () => {
+    addMonth({ year: 2026, month0: 5 });
+    const rows = await listBonusPayPeriods(WOODLAND, 'all', NOW);
+    expect(rows[0]!.label).toBe('Jun 1–14, 2026');
   });
 });
 
@@ -399,7 +427,7 @@ describe('listBonusPayPeriods — row shape', () => {
   it('carries label + state through', async () => {
     addMonth({ year: 2026, month0: 5, state: 'paid' });
     const rows = await listBonusPayPeriods(WOODLAND, 'current', NOW);
-    expect(rows[0]!.label).toBe('June 2026');
+    expect(rows[0]!.label).toBe('Jun 1–14, 2026');
     expect(rows[0]!.state).toBe('paid');
   });
 });

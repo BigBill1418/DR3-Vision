@@ -11,6 +11,7 @@
 
 import { GetObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import { requireBonusAccess, siteFromRequest } from '@/lib/bonus/access';
+import { payrollReportFilename } from '@/lib/bonus/period-label';
 import { prisma } from '@/lib/prisma';
 
 export const runtime = 'nodejs';
@@ -49,7 +50,14 @@ export async function GET(
   // site's artifact (CLAUDE.md hard rule #2).
   const month = await prisma.bonusPayPeriod.findFirst({
     where: { id, site_id: ctx.siteId },
-    select: { id: true, pdf_storage_key: true, period_start: true },
+    select: {
+      id: true,
+      pdf_storage_key: true,
+      period_number: true,
+      period_year: true,
+      period_start: true,
+      period_end: true,
+    },
   });
   if (!month) return new Response('not found', { status: 404 });
   if (!month.pdf_storage_key) return new Response('pdf not generated', { status: 409 });
@@ -64,15 +72,12 @@ export async function GET(
 
   // The SDK Body is a web ReadableStream in the Node 18+ fetch runtime.
   const body = obj.Body.transformToWebStream();
-  const ym = `${month.period_start.getUTCFullYear()}-${String(
-    month.period_start.getUTCMonth() + 1,
-  ).padStart(2, '0')}`;
 
   return new Response(body, {
     status: 200,
     headers: {
       'Content-Type': 'application/pdf',
-      'Content-Disposition': `attachment; filename="bonus-${ym}.pdf"`,
+      'Content-Disposition': `attachment; filename="${payrollReportFilename(month)}"`,
       'Cache-Control': 'private, no-store',
     },
   });

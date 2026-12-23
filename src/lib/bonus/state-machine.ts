@@ -20,7 +20,7 @@
 //     without its audit row (CLAUDE.md hard rule #6).
 //   - PERIOD BOUNDARIES, NOT MONTH BOUNDARIES (T-203 / ADR-0019.1). The 26
 //     periods/site/year are PRE-SEEDED (Wave A T-201) with explicit
-//     period_start (Tue) / period_end (Mon) / pay_date (Fri). This module never
+//     period_start / period_end / pay_date. This module never
 //     fabricates period rows from calendar-month math; it resolves the seeded
 //     period whose [period_start, period_end] window CONTAINS a given day, and
 //     the period-close decision keys off `period_end == appToday()` (Pacific),
@@ -300,7 +300,7 @@ export async function transitionMonth(opts: TransitionMonthOpts): Promise<BonusM
  * period_end >= day`). Returns `null` when no seeded period covers the day.
  *
  * T-203 / ADR-0019.1: periods are pre-seeded (26/site/year, Wave A T-201) with
- * explicit Tue→Mon boundaries that drift across calendar months. This is a pure
+ * explicit boundaries that drift across calendar months. This is a pure
  * lookup by date-range + site — it NEVER fabricates a calendar-month row (the
  * pre-cadence behavior). Periods never overlap, so at most one row matches.
  *
@@ -341,7 +341,7 @@ export interface CloseMonthsResult {
 
 /**
  * Find every `draft` period whose `period_end` is exactly the Pacific calendar
- * day of `now` (the closing Monday) and transition it
+ * day of `now` (the day the period ends) and transition it
  * `draft -> pending_signatures`. T-203 / ADR-0019.1 §6: the close decision keys
  * off the SEEDED `period_end` matching today, NOT "the calendar month just ended."
  *

@@ -67,7 +67,7 @@ export { NoActiveRuleError } from '@/lib/bonus/rule-book';
 
 /**
  * Raised when no SEEDED `bonus_pay_periods` row covers `day` for the site
- * (T-203 / ADR-0019.1). Periods are pre-seeded with explicit Tue→Mon boundaries;
+ * (T-203 / ADR-0019.1). Periods are pre-seeded with explicit boundaries;
  * a day outside every seeded window (before Period 1 / after the last seeded
  * period of the year) has no open period to write into. The daily-entry layer
  * surfaces this instead of fabricating a calendar-month row.
