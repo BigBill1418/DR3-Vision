@@ -101,6 +101,25 @@ vi.mock('@aws-sdk/client-s3', () => ({
 }));
 
 import { triggerPayrollDelivery } from '@/lib/bonus/payroll-delivery';
+import { log } from '@/lib/observability/logger';
+
+const SETTLE = { timeout: 10_000 };
+vi.setConfig({ testTimeout: 20_000 });
+
+const logSpies = [vi.spyOn(log, 'error'), vi.spyOn(log, 'warn')];
+
+/**
+ * Wait until this test's detached delivery has ENDED. Every path ends in a send or
+ * a log line. A fixed sleep let a slow run outlive its test, so its unused
+ * `mockResolvedValueOnce` answer was taken by the next test's run.
+ */
+async function deliveryEnded(): Promise<void> {
+  await vi.waitFor(() => {
+    const ends = [sendPayrollPdf, ...logSpies].reduce((n, m) => n + m.mock.calls.length, 0);
+    expect(ends).toBeGreaterThan(0);
+  }, SETTLE);
+  await new Promise((r) => setTimeout(r, 20));
+}
 
 function aMonth(over: Partial<MonthRow> = {}): MonthRow {
   return {
@@ -139,7 +158,7 @@ beforeEach(() => {
 describe('triggerPayrollDelivery — happy path', () => {
   it('reconciles, passes the zero-guard, then mails', async () => {
     triggerPayrollDelivery('m1');
-    await vi.waitFor(() => expect(sendPayrollPdf).toHaveBeenCalled());
+    await vi.waitFor(() => expect(sendPayrollPdf).toHaveBeenCalled(), SETTLE);
     expect(assertPayoutReconciles).toHaveBeenCalledWith('m1');
     expect(assertNotSuspectedWrongZero).toHaveBeenCalled();
     expect(publishNtfy).not.toHaveBeenCalled();
@@ -155,7 +174,7 @@ describe('triggerPayrollDelivery — happy path', () => {
       period_end: new Date('2027-01-03'),
     });
     triggerPayrollDelivery('m1');
-    await vi.waitFor(() => expect(sendPayrollPdf).toHaveBeenCalled());
+    await vi.waitFor(() => expect(sendPayrollPdf).toHaveBeenCalled(), SETTLE);
     const label = 'Period 1, 2027 (Dec 22, 2026 – Jan 3, 2027)';
     expect(sendPayrollPdf).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -175,7 +194,7 @@ describe('ADR-0117 — the delivery-attempt claim gates the send', () => {
     // duplicate-payroll defect ADR-0117 exists to prevent.
     claimCount = 0;
     triggerPayrollDelivery('m1');
-    await new Promise((r) => setTimeout(r, 20));
+    await deliveryEnded();
     expect(sendPayrollPdf).not.toHaveBeenCalled();
     // Losing a race is not a failure — it is the guard working. No page.
     expect(publishNtfy).not.toHaveBeenCalled();
@@ -192,7 +211,7 @@ describe('ADR-0117 — the delivery-attempt claim gates the send', () => {
     });
     const { prisma } = await import('@/lib/prisma');
     triggerPayrollDelivery('m1');
-    await new Promise((r) => setTimeout(r, 20));
+    await deliveryEnded();
     expect(sendPayrollPdf).not.toHaveBeenCalled();
     expect(prisma.bonusPayPeriod.updateMany).not.toHaveBeenCalled();
   });
@@ -202,7 +221,7 @@ describe('triggerPayrollDelivery — P0-3 loud failures', () => {
   it('pages urgent + does NOT mail when PDF generation throws (generic failure)', async () => {
     generateBonusPdf.mockRejectedValueOnce(new Error('Chromium crashed'));
     triggerPayrollDelivery('m1');
-    await vi.waitFor(() => expect(publishNtfy).toHaveBeenCalled());
+    await vi.waitFor(() => expect(publishNtfy).toHaveBeenCalled(), SETTLE);
     const arg = publishNtfy.mock.calls[0]![0];
     expect(arg['priority']).toBe('urgent');
     expect(arg['fingerprint']).toBe('payroll-pdf-failed:m1');
@@ -216,7 +235,7 @@ describe('triggerPayrollDelivery — P0-3 loud failures', () => {
     generateBonusPdf.mockRejectedValueOnce(new PayoutReconciliationError('m1'));
     triggerPayrollDelivery('m1');
     // give the background task a tick to settle
-    await new Promise((r) => setTimeout(r, 20));
+    await deliveryEnded();
     expect(publishNtfy).not.toHaveBeenCalled();
     expect(sendPayrollPdf).not.toHaveBeenCalled();
   });
@@ -224,7 +243,7 @@ describe('triggerPayrollDelivery — P0-3 loud failures', () => {
   it('pages urgent when pdf_storage_key is missing after generation', async () => {
     monthRow = aMonth({ pdf_storage_key: null });
     triggerPayrollDelivery('m1');
-    await vi.waitFor(() => expect(publishNtfy).toHaveBeenCalled());
+    await vi.waitFor(() => expect(publishNtfy).toHaveBeenCalled(), SETTLE);
     const arg = publishNtfy.mock.calls[0]![0];
     expect(arg['fingerprint']).toBe('payroll-pdf-missing-key:m1');
     expect(sendPayrollPdf).not.toHaveBeenCalled();
@@ -233,7 +252,7 @@ describe('triggerPayrollDelivery — P0-3 loud failures', () => {
   it('pages high when R2 is not configured for the fetch', async () => {
     delete process.env['R2_BUCKET'];
     triggerPayrollDelivery('m1');
-    await vi.waitFor(() => expect(publishNtfy).toHaveBeenCalled());
+    await vi.waitFor(() => expect(publishNtfy).toHaveBeenCalled(), SETTLE);
     const arg = publishNtfy.mock.calls[0]![0];
     expect(arg['priority']).toBe('high');
     expect(arg['fingerprint']).toBe('payroll-r2-unconfigured:m1');
@@ -254,8 +273,8 @@ describe('triggerPayrollDelivery — P0-1/P0-2 pre-send gates block mail', () =>
       period: { monthId: 'm1', state: 'signed', lockedTotalCents: 0, recomputedTotalCents: 212550 },
     });
     triggerPayrollDelivery('m1');
-    await vi.waitFor(() => expect(assertPayoutReconciles).toHaveBeenCalled());
-    await new Promise((r) => setTimeout(r, 20));
+    await vi.waitFor(() => expect(assertPayoutReconciles).toHaveBeenCalled(), SETTLE);
+    await deliveryEnded();
     expect(sendPayrollPdf).not.toHaveBeenCalled();
     // payroll-delivery itself does not re-page (the gate already did).
     expect(publishNtfy).not.toHaveBeenCalled();
@@ -267,8 +286,8 @@ describe('triggerPayrollDelivery — P0-1/P0-2 pre-send gates block mail', () =>
       period: { monthId: 'm1', state: 'signed', lockedTotalCents: 0, recomputedTotalCents: 212550 },
     });
     triggerPayrollDelivery('m1');
-    await vi.waitFor(() => expect(assertNotSuspectedWrongZero).toHaveBeenCalled());
-    await new Promise((r) => setTimeout(r, 20));
+    await vi.waitFor(() => expect(assertNotSuspectedWrongZero).toHaveBeenCalled(), SETTLE);
+    await deliveryEnded();
     expect(sendPayrollPdf).not.toHaveBeenCalled();
   });
 });

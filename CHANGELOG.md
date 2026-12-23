@@ -25,6 +25,8 @@ entries were briefly headed 2026-08-11 for exactly this reason; corrected
 - Period history leaves out periods that have not started.
 - The "No open pay period" page says the pay calendar needs updating and to contact Bill Barnard; it no longer asks
   for a date it gives no way to pick. OPEN-ITEMS 0.NM.
+- `payroll-delivery.test.ts` waits for each background delivery to end. A fixed 20 ms sleep let a slow one run into
+  the next test, which failed at random on a busy runner. Test only.
 
 ## 2026-12-20 (PST) — GlitchTip carries no transactions (ADR-0022 Amendment 4)
 
