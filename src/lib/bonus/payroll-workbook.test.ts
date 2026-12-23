@@ -23,6 +23,8 @@ vi.mock('@/lib/prisma', () => ({
         entry('a', '2026-12-22', 70, 10),
         entry('a', '2026-12-23', 60, 0),
         entry('c', '2026-12-23', 10, 0),
+        entry('e', '2026-12-23', 60, 0),
+        entry('f', '2026-12-23', 70, 0),
       ],
     },
     bonusEmployee: {
@@ -30,7 +32,10 @@ vi.mock('@/lib/prisma', () => ({
         { id: 'a', full_name: 'Test Alpha', employee_number: '0412' },
         { id: 'b', full_name: 'Test Beta', employee_number: null },
         { id: 'c', full_name: 'Test Gamma', employee_number: '5512' },
-        { id: 'd', full_name: 'Test Nocounts', employee_number: '5513' },
+        // Has no counts, so sharing Gamma's code does not matter.
+        { id: 'd', full_name: 'Test Nocounts', employee_number: '5512' },
+        { id: 'e', full_name: 'Test Shared One', employee_number: '7001' },
+        { id: 'f', full_name: 'Test Shared Two', employee_number: '7001' },
       ],
     },
   },
@@ -69,6 +74,8 @@ describe('payroll workbook', () => {
       ['0412', 'Test Alpha', alpha / 100],
       [null, 'Test Beta', cents(60, 0) / 100],
       ['5512', 'Test Gamma', 0],
+      [null, 'Test Shared One', cents(60, 0) / 100],
+      [null, 'Test Shared Two', cents(70, 0) / 100],
     ]);
   });
 });

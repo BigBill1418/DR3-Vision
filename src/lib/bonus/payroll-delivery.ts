@@ -110,7 +110,7 @@ async function buildWorkbook(
 const escapeHtml = (s: string) =>
   s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
-/** The email body: what is attached, and who has no employee code in Vision. */
+/** The email body: what is attached, and who has no usable employee code in Vision. */
 function payrollEmailBody(site: string, label: string, rows: PayrollRow[] | null): string {
   if (!rows) {
     return (
@@ -122,7 +122,7 @@ function payrollEmailBody(site: string, label: string, rows: PayrollRow[] | null
   return (
     `<p>The ${site} processor bonus for ${label} is attached: an Excel file for Paycom and the signed report (PDF).</p>` +
     (missing.length
-      ? `<p>No employee code on file, left blank in the Excel file: ${missing.join('; ')}.</p>`
+      ? `<p>Employee code missing or shared by two people, left blank in the Excel file: ${missing.join('; ')}.</p>`
       : '')
   );
 }

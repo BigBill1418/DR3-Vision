@@ -9,7 +9,7 @@ import { loadRuleLookup } from '@/lib/bonus/daily-entry';
 import { assemblePdfRows } from '@/lib/bonus/pdf-data';
 
 export interface PayrollRow {
-  /** Null when Vision holds no code. The cell is left blank, never guessed. */
+  /** Null when Vision holds no code, or two people here share it. Never guessed. */
   employeeCode: string | null;
   name: string;
   amountCents: number;
@@ -34,7 +34,7 @@ export async function loadPayrollRows(monthId: string): Promise<PayrollRow[]> {
   ]);
 
   const codeById = new Map(employees.map((e) => [e.id, e.employee_number?.trim() || null]));
-  return assemblePdfRows({
+  const rows = assemblePdfRows({
     month,
     site: month.site,
     employees,
@@ -44,11 +44,22 @@ export async function loadPayrollRows(monthId: string): Promise<PayrollRow[]> {
       saves: e.saves.toNumber(),
     })),
     ruleFor,
-  }).rows.map((r) => ({
-    employeeCode: codeById.get(r.employeeId) ?? null,
-    name: r.name,
-    amountCents: r.totalBonusCents,
-  }));
+  }).rows;
+
+  // A shared code would pay one person's bonus to the other, so neither row keeps it.
+  const uses = new Map<string, number>();
+  for (const r of rows) {
+    const code = codeById.get(r.employeeId);
+    if (code) uses.set(code, (uses.get(code) ?? 0) + 1);
+  }
+  return rows.map((r) => {
+    const code = codeById.get(r.employeeId);
+    return {
+      employeeCode: code && uses.get(code) === 1 ? code : null,
+      name: r.name,
+      amountCents: r.totalBonusCents,
+    };
+  });
 }
 
 export async function buildPayrollWorkbook(rows: PayrollRow[]): Promise<Buffer> {

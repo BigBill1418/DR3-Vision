@@ -47,7 +47,8 @@ item below that names Kelsey as a dependency in that light.
   sites. If either is still `draft`, the retries may still close it; otherwise close it by hand.
 - NM-8 (**OPEN, needed before Tuesday 2027-01-05 09:00 PT**): employee codes. On 2026-12-23, 4 of 13 active Woodland
   processors had no employee number in Vision (Eugene: 0 of 3), and nobody has confirmed that the numbers on file are
-  the Paycom employee codes. Vision accepts 4 digits only. A missing code is left blank and named in the email.
+  the Paycom employee codes. Vision accepts 4 digits only. A missing or shared code is left blank and named in the
+  email.
 
 ## 0.NL — 2026-12-20 a sampled trace header could make GlitchTip store a transaction (ADR-0022 Am.4)
 
