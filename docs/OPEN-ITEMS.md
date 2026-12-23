@@ -40,6 +40,13 @@ item below that names Kelsey as a dependency in that light.
 - NM-5 (**OPEN, waiting on Payroll**): the HR calendar prints period 8's pay date as Thursday 2027-04-15; every other
   pay date is a Friday. Kept as published. Payroll has also been asked whether the PDF format still suits Paycom.
 
+- NM-6 (**offered and declined by Bill, 2026-12-23**): a failed Monday close keeps its current behavior. No new alert
+  and no retry beyond the existing one (6 attempts, 30 minutes apart, that morning). Do not build either without asking
+  him again. Known effect: the first alert for a failed close is Tuesday 09:30 PT, at the deadline, and an admin has to
+  close the period by hand (operator runbook, "Close cron didn't transition a period").
+- NM-7 (**OPEN, manual check, Monday 2027-01-04 at 07:05 PT**): period 1 of 2027 should be `pending_signatures` at both
+  sites. If either is still `draft`, the retries may still close it; otherwise close it by hand.
+
 ## 0.NL — 2026-12-20 a sampled trace header could make GlitchTip store a transaction (ADR-0022 Am.4)
 
 - NL-1 (this PR): verified-open-because `origin/main` `3d56ced` set `tracesSampleRate: 0` in
