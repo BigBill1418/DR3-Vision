@@ -124,7 +124,7 @@ function truncateBody(text, max = 300) {
 /**
  * Drive one close: POST the internal, loopback-guarded close route. The route
  * transitions every `draft` period whose `period_end == appToday() - 1 day`
- * (Pacific — the payroll day is the day after period_end) to
+ * (Pacific) to
  * `pending_signatures` via the audited state machine and fires the
  * signature-request email per newly-closed period. Resolves on success; throws
  * on transport / redirect / non-200 so the caller's try/catch logs it.
@@ -159,7 +159,7 @@ function sleep(ms) {
 // the close). The daily schedule matches ONLY `period_end == yesterday`, so if the
 // 07:00 POST fails and we simply "retry next tick", by tomorrow's 07:00 the just-
 // ended period no longer matches yesterday and its close is silently skipped for
-// good. Retrying WITHIN the same payroll day keeps the close keyed to the correct
+// good. Retrying WITHIN the same day keeps the close keyed to the correct
 // `period_end`. 6 attempts × 30 min ≈ a 07:00→09:30 window — long enough to ride
 // out an app restart / brief DB blip, short enough to finish well before the next
 // day's 07:00 fire.
@@ -182,7 +182,7 @@ const CLOSE_MAX_ATTEMPTS = 6;
 
 /**
  * Fire the 07:00 close, retrying on failure every 30 min up to CLOSE_MAX_ATTEMPTS
- * within the same payroll day. Never rejects — logs and returns so the caller can
+ * within the same day. Never rejects — logs and returns so the caller can
  * re-arm for tomorrow's 07:00. Loud, explicit give-up on exhaustion.
  */
 async function runCloseWithSameDayRetry() {
@@ -240,6 +240,6 @@ const isEntrypoint =
   process.argv[1] && import.meta.url === `file://${process.argv[1].replace(/\\/g, '/')}`;
 if (isEntrypoint) {
   setupShutdown();
-  logTs('cron host started — daily close anchored to 07:00 America/Los_Angeles (payroll day)');
+  logTs('cron host started — daily close anchored to 07:00 America/Los_Angeles (day after period_end)');
   scheduleNext();
 }
