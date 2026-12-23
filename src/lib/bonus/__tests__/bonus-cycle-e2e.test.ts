@@ -248,6 +248,14 @@ interface Store {
 
 function matchPeriod(p: PeriodRow, where: Record<string, unknown>): boolean {
   for (const [k, v] of Object.entries(where)) {
+    if (k === 'OR') {
+      if (!(v as Record<string, unknown>[]).some((w) => matchPeriod(p, w))) return false;
+      continue;
+    }
+    if (k === 'amended_from_period_id') {
+      if ((v as { not?: null })?.not === null && p.amended_from_period_id == null) return false;
+      continue;
+    }
     if (k === 'site_id_period_start') {
       const c = v as { site_id: string; period_start: Date };
       if (p.site_id !== c.site_id || p.period_start.getTime() !== c.period_start.getTime())

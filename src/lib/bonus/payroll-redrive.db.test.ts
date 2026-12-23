@@ -250,4 +250,48 @@ describe.skipIf(!REAL_DB)('ADR-0117 — payroll delivery re-drive', () => {
     expect(pdfCalls).toEqual([]);
     expect(pages).toEqual([]);
   });
+
+  // An amended period keeps the first report's `payroll_sent_at`, so before this
+  // was handled its corrected report could never be claimed or swept.
+  const FIRST_SEND = new Date(SIGNED_AT.getTime() - 7 * 24 * 60 * 60 * 1000);
+
+  it('claims a corrected report exactly once, and never re-claims a delivered one', async () => {
+    const CORRECTED = `${NS}-corrected`;
+    const PLAIN = `${NS}-plain`;
+    await makePeriod(db, CORRECTED, 6, {
+      payroll_sent_at: FIRST_SEND,
+      amended_from_period_id: CORRECTED,
+    });
+    await makePeriod(db, PLAIN, 7, { payroll_sent_at: FIRST_SEND });
+
+    const { claimDeliveryAttempt } = await import('./payroll-delivery');
+    const wins = await Promise.all(
+      Array.from({ length: 8 }, () => claimDeliveryAttempt(CORRECTED)),
+    );
+    expect(wins.filter(Boolean)).toHaveLength(1);
+    expect(await claimDeliveryAttempt(PLAIN)).toBe(false);
+  });
+
+  it('sweeps corrected reports by their own attempt, not the first report', async () => {
+    const LOST = `${NS}-corrected-lost`;
+    const UNSURE = `${NS}-corrected-unsure`;
+    const DONE = `${NS}-corrected-done`;
+    const over = (id: string) => ({ payroll_sent_at: FIRST_SEND, amended_from_period_id: id });
+    await makePeriod(db, LOST, 8, over(LOST));
+    await makePeriod(db, UNSURE, 9, { ...over(UNSURE), payroll_attempt_at: SIGNED_AT });
+    await makePeriod(db, DONE, 10, {
+      ...over(DONE),
+      payroll_attempt_at: SIGNED_AT,
+      payroll_sent_at: new Date(SIGNED_AT.getTime() + 1000),
+    });
+
+    const { redrivePayrollDeliveries } = await import('./payroll-delivery');
+    const res = await redrivePayrollDeliveries();
+    expect(new Map(res.findings.map((f) => [f.periodId, f.outcome]))).toEqual(
+      new Map([
+        [LOST, 'redriven'],
+        [UNSURE, 'ambiguous'],
+      ]),
+    );
+  });
 });

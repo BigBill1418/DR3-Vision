@@ -214,6 +214,19 @@ describe('triggerPayrollDelivery: Excel file (ADR-0019.8 Am.2)', () => {
     expect(publishNtfy).not.toHaveBeenCalled();
   });
 
+  it('marks a corrected report as a replacement, in the email and both file names', async () => {
+    monthRow = aMonth({ amended_from_period_id: 'm1' });
+    triggerPayrollDelivery('m1');
+    await vi.waitFor(() => expect(sendPayrollPdf).toHaveBeenCalled(), SETTLE);
+    const name = 'bonus-2026-period-13-2026-06-09-to-2026-06-22-CORRECTED';
+    expect(sendPayrollPdf.mock.calls[0]![0]).toMatchObject({
+      filename: `${name}.pdf`,
+      workbook: { filename: `${name}.xlsx` },
+      subject: expect.stringMatching(/^\[AMENDED\] /),
+      htmlBody: expect.stringContaining('Please do not load both files.'),
+    });
+  });
+
   it.each([
     ['the rows cannot be read', () => loadPayrollRows.mockRejectedValue(new Error('db down'))],
     [

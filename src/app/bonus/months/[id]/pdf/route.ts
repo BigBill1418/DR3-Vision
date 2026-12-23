@@ -57,6 +57,7 @@ export async function GET(
       period_year: true,
       period_start: true,
       period_end: true,
+      amended_from_period_id: true,
     },
   });
   if (!month) return new Response('not found', { status: 404 });

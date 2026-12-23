@@ -165,3 +165,20 @@ the chain was triggered.
   the real implementation. A test that re-types the `updateMany` into its own
   body would measure its own transcription and stay green against a
   read-then-write. It must not gain a second caller.
+
+## Amendment (2026-12-23): corrected reports
+
+**Defect.** Amending a period keeps `payroll_sent_at` (it is the "supersedes" date on the PDF) and left
+`payroll_attempt_at` set. The claim needs both to be null, so a corrected, re-signed period was never emailed, and the
+sweep skipped it. Found in review; production had no amended period, so no report was missed.
+
+**Fix.** Unlocking a period for amendment clears `payroll_attempt_at`. An amended period may then be claimed once, whatever
+its `payroll_sent_at`. For the sweep, a stamp confirms delivery only if it is not older than the current attempt. Periods
+that were never amended behave as before.
+
+**What Payroll sees.** The subject starts with `[AMENDED]`, both file names end in `-CORRECTED`, and the email says the
+report replaces any earlier one, that the amounts are full totals, and not to load both files.
+
+**Alert wording.** Failure alerts no longer point to a re-send action that does not exist.
+
+Tests: `payroll-redrive.db.test.ts`, `payroll-delivery.test.ts`, `amendment.test.ts`.

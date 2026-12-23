@@ -9,6 +9,12 @@ the Pacific day the work happened, not by the commit stamp. (Two 2026-08-10
 entries were briefly headed 2026-08-11 for exactly this reason; corrected
 2026-08-10.)
 
+## 2026-12-23 (PST) — Bonus: corrected reports reach Payroll (ADR-0117 amendment)
+
+- A signed bonus period that was corrected and signed again was never emailed to Payroll. It is now sent once, marked as
+  a replacement in the subject, the email and both file names. No period had been corrected in production.
+- Failure alerts no longer mention a re-send action that does not exist.
+
 ## 2026-12-23 (PST) — Bonus: Excel file for Payroll, period 8 paid on Friday (ADR-0019.8 Amendment 2)
 
 - The payroll email now carries an Excel file (employee code, name, amount) beside the signed PDF, as Payroll asked

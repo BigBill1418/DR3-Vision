@@ -265,6 +265,9 @@ export async function unlockMonthForAmendment(opts: UnlockOpts): Promise<UnlockR
       where: { id: monthId },
       data: {
         ...CLEAR_SIGNATURES,
+        // The corrected report is a new delivery, so it gets its own single attempt.
+        // `payroll_sent_at` stays: it is the supersedes date on the PDF.
+        payroll_attempt_at: null,
         amended_from_period_id: monthId,
         amendment_reason: reason,
         amended_by_user_id: actor.userId,

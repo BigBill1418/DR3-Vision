@@ -989,8 +989,8 @@ export async function sendPayrollPdf(args: SendPayrollPdfArgs): Promise<SendPayr
           result.oversize.limitBytes / 1024,
         )} KB per-message limit on the sending mailbox (base64 inflates the bytes by a third, and that inflated size is what counts). Nothing was sent to ${
           config.payrollTo
-        } and retrying will not help. The month remains signed. Shrink the PDF, then re-send from the manager portal.`
-      : `Graph sendMail to ${config.payrollTo} failed for month ${args.monthId} after ${result.retries} retries (last status ${result.lastStatus ?? 'network'}). PDF generated; month remains signed. Retry from the manager portal.`,
+        } and retrying will not help. The month remains signed. Send the report to payroll by hand.`
+      : `Graph sendMail to ${config.payrollTo} failed for month ${args.monthId} after ${result.retries} retries (last status ${result.lastStatus ?? 'network'}). PDF generated; month remains signed. Vision will not send it again. Download the PDF from the period page and send it to payroll by hand.`,
     priority: 'high',
     tags: ['error', 'bonus', 'payroll', 'dr3-vision'],
     fingerprint: result.oversize

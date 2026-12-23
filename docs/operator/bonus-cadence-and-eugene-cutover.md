@@ -418,7 +418,7 @@ M365 mail-send is fail-open: the PDF is in R2 and the audit log records the
 generation, but a fail-open no-op leaves the period `signed` (not `paid`), so the
 t4 check correctly flags it. Verify `~/.dr3-vision-secrets/m365.env` is loaded
 with valid credentials per `docs/operator/m365-mail-send-setup.md`, then
-re-trigger delivery.
+send the report to payroll by hand if the deadline is close (Vision has no re-send action).
 
 ### Eugene tile not showing for Rick
 
