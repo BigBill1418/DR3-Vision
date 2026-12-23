@@ -389,7 +389,8 @@ Notes:
 The daemon fires daily at 07:00 PT and only transitions periods where
 `state = 'draft'` and `period_end` was yesterday (Pacific). On failure it retries
 every 30 minutes, 6 attempts in all, and then gives up. The next day's run does not
-pick the period up, so an admin must close it by hand from the period page. If the
+pick the period up, so an admin must close it by hand: open
+`/bonus?site=<woodland|eugene>&date=<last day of the period>` and use the close button. If the
 tick happened but nothing transitioned, check:
 
 - Is there a `draft` period whose `period_end` is yesterday's Pacific date?
