@@ -25,27 +25,29 @@ item below that names Kelsey as a dependency in that light.
   ends 2026-12-21) and no migration for later periods. Production was loaded directly on 2026-12-23 at about 00:45
   PT. After deploy: migration recorded as applied, still 26 periods for 2027 per site and 52 audit rows labelled
   `migration:adr-0019.8`.
-- NM-2 (**built, HELD for Payroll; live and checked by Sunday 2027-01-03**): sign-off day.
-  Verified-open-because `escalation.ts` ran every tier the day after `period_end`, so a period ending Sunday would be
-  auto-signed Monday 09:00 PT, two hours after it closes. Bill decided 2026-12-23 that sign-off stays on **Tuesday**;
-  the close stays Monday 07:00 (ADR-0019.8 Amendment 1). Do not merge until Payroll confirms that Tuesday 09:30 still
-  works with Paycom. If Sunday is missed, merge by 06:00 PT Monday 2027-01-04; a deploy must never cross the 07:00 PT
-  Monday close, because it can skip it.
+- NM-2 (**needed live before Monday 2027-01-04 07:00 PT**): sign-off stays on **Tuesday** of pay week (Bill,
+  2026-12-23); the close stays Monday 07:00. Built in #337 (ADR-0019.8 Am.1). Payroll confirmed on 2026-12-23 that
+  Tuesday 09:30 gives enough time. If Sunday 2027-01-03 is missed, merge by 06:00 PT Monday 2027-01-04; a deploy must
+  never cross the 07:00 PT Monday close.
 - NM-3 (**OPEN, due before 2027-12-20**): load the 2028 pay calendar by hand (new migration plus seed CSV). The 2027
   calendar ends 2027-12-19 and nothing will warn anyone: an automatic warning was offered and **declined by Bill on
   2026-12-23**. Do not build one without asking him again.
 - NM-4 (this PR, decided by Bill 2026-12-23): annual totals count by payroll year (`period_year`). Verified-open-because
   `aggregates.ts` on `d028be1` selected periods by the calendar year of `period_start`. Not changed: the "This year"
   tab on the period history list still filters by start date, so period 1 shows there under the previous year.
-- NM-5 (**OPEN, waiting on Payroll**): the HR calendar prints period 8's pay date as Thursday 2027-04-15; every other
-  pay date is a Friday. Kept as published. Payroll has also been asked whether the PDF format still suits Paycom.
-
+- NM-5 (**answered by Payroll 2026-12-23**): period 8 is paid Friday 2027-04-16, not Thursday 2027-04-15. Payroll wants
+  an Excel file (employee code, name, amount); Bill decided the same day to send it beside the signed PDF. Both are in
+  ADR-0019.8 Am.2. After deploy: both sites show 2027-04-16 for period 8, with 2 audit rows labelled
+  `migration:adr-0019.8-am2`.
 - NM-6 (**offered and declined by Bill, 2026-12-23**): a failed Monday close keeps its current behavior. No new alert
   and no retry beyond the existing one (6 attempts, 30 minutes apart, that morning). Do not build either without asking
   him again. Known effect: the first alert for a failed close is Tuesday 09:30 PT, at the deadline, and an admin has to
   close the period by hand (operator runbook, "Close cron didn't transition a period").
 - NM-7 (**OPEN, manual check, Monday 2027-01-04 at 07:05 PT**): period 1 of 2027 should be `pending_signatures` at both
   sites. If either is still `draft`, the retries may still close it; otherwise close it by hand.
+- NM-8 (**OPEN, needed before Tuesday 2027-01-05 09:00 PT**): employee codes. On 2026-12-23, 4 of 13 active Woodland
+  processors had no employee number in Vision (Eugene: 0 of 3), and nobody has confirmed that the numbers on file are
+  the Paycom employee codes. Vision accepts 4 digits only. A missing code is left blank and named in the email.
 
 ## 0.NL — 2026-12-20 a sampled trace header could make GlitchTip store a transaction (ADR-0022 Am.4)
 

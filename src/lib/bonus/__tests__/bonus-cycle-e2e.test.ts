@@ -117,6 +117,13 @@ vi.mock('@/lib/bonus/reconcile-fetch', () => ({
   })),
 }));
 
+// Excel rows: empty, to match the stubbed 0-cent total above. The rows and the file
+// have their own suite (payroll-workbook.test.ts).
+vi.mock('@/lib/bonus/payroll-workbook', () => ({
+  loadPayrollRows: async () => [],
+  buildPayrollWorkbook: async () => Buffer.from('xlsx'),
+}));
+
 // @aws-sdk/client-s3: stub the R2 fetch so the REAL triggerPayrollDelivery runs
 // end-to-end (PDF → R2 GetObject → sendPayrollPdf → signed -> paid) in-process.
 // The R2 fetch is the one external leg we cannot run live; returning a tiny

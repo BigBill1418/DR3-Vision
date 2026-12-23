@@ -37,7 +37,16 @@ import { prisma } from '@/lib/prisma';
 import { generateBonusPdf, PayoutReconciliationError } from '@/lib/bonus/pdf';
 import { bareSiteName } from '@/lib/bonus/pdf-data';
 import { sendPayrollPdf } from '@/lib/m365-mail';
-import { payrollReportFilename, payrollReportLabel } from '@/lib/bonus/period-label';
+import {
+  payrollReportFilename,
+  payrollReportLabel,
+  payrollWorkbookFilename,
+} from '@/lib/bonus/period-label';
+import {
+  buildPayrollWorkbook,
+  loadPayrollRows,
+  type PayrollRow,
+} from '@/lib/bonus/payroll-workbook';
 import { transitionMonth, TransitionError } from '@/lib/bonus/state-machine';
 import { assertPayoutReconciles, assertNotSuspectedWrongZero } from '@/lib/bonus/reconcile-fetch';
 import { publishNtfy } from '@/lib/ntfy';
@@ -65,6 +74,57 @@ async function pagePayrollFailure(opts: {
     clickUrl: `${APP_BASE_URL}/bonus/months/${opts.monthId}`,
     fingerprint: opts.fingerprint,
   });
+}
+
+/**
+ * ADR-0019.8 Am.2: the Excel file for Paycom. Returns null if it cannot be built
+ * or its total differs from the reconciled one. The signed PDF is still sent then:
+ * a missing spreadsheet must not stop people being paid. The operator is paged.
+ */
+async function buildWorkbook(
+  monthId: string,
+  expectedTotalCents: number,
+): Promise<{ buffer: Buffer; rows: PayrollRow[] } | null> {
+  try {
+    const rows = await loadPayrollRows(monthId);
+    const totalCents = rows.reduce((sum, r) => sum + r.amountCents, 0);
+    if (totalCents !== expectedTotalCents) {
+      throw new Error(`rows total ${totalCents} cents, period total is ${expectedTotalCents}`);
+    }
+    return { buffer: await buildPayrollWorkbook(rows), rows };
+  } catch (err) {
+    log.error({ monthId, err }, '[payroll-delivery] Excel file failed; sending the PDF alone');
+    await pagePayrollFailure({
+      monthId,
+      title: 'Bonus Excel file failed; payroll is getting the PDF only',
+      body: `The Excel file for month ${monthId} could not be built, so the payroll email carries the signed PDF alone and says so. Payroll must key the amounts from the PDF. Error: ${
+        err instanceof Error ? err.message : String(err)
+      }`,
+      fingerprint: `payroll-excel-failed:${monthId}`,
+      priority: 'high',
+    });
+    return null;
+  }
+}
+
+const escapeHtml = (s: string) =>
+  s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+/** The email body: what is attached, and who has no employee code in Vision. */
+function payrollEmailBody(site: string, label: string, rows: PayrollRow[] | null): string {
+  if (!rows) {
+    return (
+      `<p>The signed ${site} processor bonus report for ${label} is attached.</p>` +
+      `<p>The Excel file could not be created this time. Please use the amounts in the PDF.</p>`
+    );
+  }
+  const missing = rows.filter((r) => !r.employeeCode).map((r) => escapeHtml(r.name));
+  return (
+    `<p>The ${site} processor bonus for ${label} is attached: an Excel file for Paycom and the signed report (PDF).</p>` +
+    (missing.length
+      ? `<p>No employee code on file, left blank in the Excel file: ${missing.join('; ')}.</p>`
+      : '')
+  );
 }
 
 /**
@@ -196,6 +256,8 @@ export function triggerPayrollDelivery(monthId: string): void {
         return;
       }
 
+      const workbook = await buildWorkbook(monthId, reconcile.period.recomputedTotalCents);
+
       // ADR-0117 — the LAST thing before the send. Every refusal above this
       // line (reconciliation, wrong-$0, missing key, R2 unconfigured) returns
       // without claiming, so a period blocked by a gate stays `attempt_at IS
@@ -217,8 +279,11 @@ export function triggerPayrollDelivery(monthId: string): void {
         monthId,
         pdfBuffer,
         filename: payrollReportFilename(month),
+        ...(workbook
+          ? { workbook: { filename: payrollWorkbookFilename(month), buffer: workbook.buffer } }
+          : {}),
         subject: `${isAmendment ? '[AMENDED] ' : ''}${site} processor bonus — ${label}`,
-        htmlBody: `<p>The signed ${site} processor bonus report for ${label} is attached.</p>`,
+        htmlBody: payrollEmailBody(site, label, workbook?.rows ?? null),
         isAmendment,
       });
 

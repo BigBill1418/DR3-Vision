@@ -27,6 +27,10 @@ const MIGRATION = readFileSync(
   join(ROOT, 'prisma/migrations/20260872_adr0019_8_pay_periods_2027/migration.sql'),
   'utf8',
 );
+const P8_PAY_DATE = readFileSync(
+  join(ROOT, 'prisma/migrations/20260873_adr0019_8_am2_p8_pay_date/migration.sql'),
+  'utf8',
+);
 const CSV = Papa.parse<Record<string, string>>(
   readFileSync(join(ROOT, 'prisma/seed/bonus_pay_periods_2027.csv'), 'utf8'),
   { header: true, skipEmptyLines: true },
@@ -132,13 +136,14 @@ describe.skipIf(!REAL_DB)('ADR-0019.8 migration on a real database', () => {
   it('adds the 26 published periods per site, audited, leaving 2026 untouched', async () => {
     const before2026 = await periods(2026);
     await db.$executeRawUnsafe(MIGRATION);
+    await db.$executeRawUnsafe(P8_PAY_DATE);
 
     expect(await periods(2026)).toEqual(before2026);
     const rows = await periods(2027);
     expect(rows).toHaveLength(52);
     expect(rows.every((r: any) => r.state === 'draft')).toBe(true);
 
-    // The seed CSV and the migration must describe the same calendar.
+    // The seed CSV and the two migrations must describe the same calendar.
     const codeOf = new Map([...siteIds].map(([code, id]) => [id, code]));
     const key = (r: any) =>
       [
@@ -155,12 +160,31 @@ describe.skipIf(!REAL_DB)('ADR-0019.8 migration on a real database', () => {
     expect(rows.map(key).sort()).toEqual(CSV.map(csvKey).sort());
 
     const audits = await auditsFor(rows.map((r: any) => r.id));
-    expect(audits).toHaveLength(52);
-    expect(
-      audits.every(
-        (a: any) => a.action === 'insert' && a.actor_label === 'migration:adr-0019.8' && a.after,
-      ),
-    ).toBe(true);
+    const inserts = audits.filter((a: any) => a.actor_label === 'migration:adr-0019.8');
+    expect(inserts).toHaveLength(52);
+    expect(inserts.every((a: any) => a.action === 'insert' && a.after)).toBe(true);
+  });
+
+  it('Am.2 moves only the period 8 pay date to Friday 2027-04-16, audited, once', async () => {
+    await db.$executeRawUnsafe(MIGRATION);
+    const before = await periods();
+    await db.$executeRawUnsafe(P8_PAY_DATE);
+    await db.$executeRawUnsafe(P8_PAY_DATE);
+
+    const strip = (r: any) => ({ ...r, updated_at: null, pay_date: null });
+    const after = await periods();
+    expect(after.map(strip)).toEqual(before.map(strip));
+    const changed = after.filter(
+      (r: any, i: number) => iso(r.pay_date) !== iso(before[i].pay_date),
+    );
+    expect(changed.map((r: any) => [r.period_year, r.period_number, iso(r.pay_date)])).toEqual([
+      [2027, 8, '2027-04-16'],
+      [2027, 8, '2027-04-16'],
+    ]);
+    const audits = (await auditsFor(changed.map((r: any) => r.id))).filter(
+      (a: any) => a.actor_label === 'migration:adr-0019.8-am2',
+    );
+    expect(audits).toHaveLength(2);
   });
 
   it('changes nothing on a second run, even once a period has left draft', async () => {
