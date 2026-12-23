@@ -46,6 +46,8 @@ interface PayrollPeriod {
   period_year: number;
   period_start: Date;
   period_end: Date;
+  /** Set once the period has been corrected; the file names then say so. */
+  amended_from_period_id?: string | null;
 }
 
 /**
@@ -61,7 +63,8 @@ export function payrollReportLabel(p: PayrollPeriod): string {
 export function payrollReportFilename(p: PayrollPeriod): string {
   const iso = (d: Date) => d.toISOString().slice(0, 10);
   const n = String(p.period_number).padStart(2, '0');
-  return `bonus-${p.period_year}-period-${n}-${iso(p.period_start)}-to-${iso(p.period_end)}.pdf`;
+  const corrected = p.amended_from_period_id ? '-CORRECTED' : '';
+  return `bonus-${p.period_year}-period-${n}-${iso(p.period_start)}-to-${iso(p.period_end)}${corrected}.pdf`;
 }
 
 /** The Excel file sent beside the signed report: same name, `.xlsx`. */

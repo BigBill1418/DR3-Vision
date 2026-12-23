@@ -177,6 +177,7 @@ interface PeriodRow {
   state: BonusPayPeriodState;
   total_payout_cents: number | null;
   amended_from_period_id: string | null;
+  amended_at: Date | null;
   pdf_storage_key: string | null;
   pdf_generated_at: Date | null;
   // ADR-0117 — the attempt marker. Present on the fixture row (as `null`) so
@@ -248,6 +249,14 @@ interface Store {
 
 function matchPeriod(p: PeriodRow, where: Record<string, unknown>): boolean {
   for (const [k, v] of Object.entries(where)) {
+    if (k === 'OR') {
+      if (!(v as Record<string, unknown>[]).some((w) => matchPeriod(p, w))) return false;
+      continue;
+    }
+    if (k === 'amended_from_period_id') {
+      if ((v as { not?: null })?.not === null && p.amended_from_period_id == null) return false;
+      continue;
+    }
     if (k === 'site_id_period_start') {
       const c = v as { site_id: string; period_start: Date };
       if (p.site_id !== c.site_id || p.period_start.getTime() !== c.period_start.getTime())
@@ -614,6 +623,7 @@ function p12(siteId: string, site: { code: string; name: string }, id: string): 
     state: 'draft',
     total_payout_cents: null,
     amended_from_period_id: null,
+    amended_at: null,
     pdf_storage_key: null,
     pdf_generated_at: null,
     payroll_attempt_at: null,

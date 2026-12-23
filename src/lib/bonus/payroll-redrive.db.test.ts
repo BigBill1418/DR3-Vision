@@ -175,7 +175,7 @@ describe.skipIf(!REAL_DB)('ADR-0117 — payroll delivery re-drive', () => {
     const { claimDeliveryAttempt } = await import('./payroll-delivery');
 
     const results = await Promise.all(
-      Array.from({ length: 8 }, () => claimDeliveryAttempt(ID)),
+      Array.from({ length: 8 }, () => claimDeliveryAttempt(ID, null)),
     );
     const winners = results.filter(Boolean).length;
 
@@ -249,5 +249,68 @@ describe.skipIf(!REAL_DB)('ADR-0117 — payroll delivery re-drive', () => {
     expect(res.findings.some((f) => f.periodId === INFLIGHT)).toBe(false);
     expect(pdfCalls).toEqual([]);
     expect(pages).toEqual([]);
+  });
+
+  // An amended period keeps the first report's `payroll_sent_at`, so before this
+  // was handled its corrected report could never be claimed or swept.
+  const FIRST_SEND = new Date(SIGNED_AT.getTime() - 7 * 24 * 60 * 60 * 1000);
+
+  const AMENDED_AT = new Date(SIGNED_AT.getTime() - 60 * 60 * 1000);
+
+  it('claims a corrected report exactly once, and never re-claims a delivered one', async () => {
+    const CORRECTED = `${NS}-corrected`;
+    const PLAIN = `${NS}-plain`;
+    await makePeriod(db, CORRECTED, 6, {
+      payroll_sent_at: FIRST_SEND,
+      amended_from_period_id: CORRECTED,
+      amended_at: AMENDED_AT,
+    });
+    await makePeriod(db, PLAIN, 7, { payroll_sent_at: FIRST_SEND });
+
+    const { claimDeliveryAttempt } = await import('./payroll-delivery');
+    const wins = await Promise.all(
+      Array.from({ length: 8 }, () => claimDeliveryAttempt(CORRECTED, AMENDED_AT)),
+    );
+    expect(wins.filter(Boolean)).toHaveLength(1);
+    expect(await claimDeliveryAttempt(PLAIN, null)).toBe(false);
+  });
+
+  it('refuses a delivery of the old version, and any delivery while unlocked', async () => {
+    const STALE = `${NS}-stale`;
+    const OPEN = `${NS}-open`;
+    const base = (id: string) => ({ amended_from_period_id: id, amended_at: AMENDED_AT });
+    await makePeriod(db, STALE, 11, base(STALE));
+    await makePeriod(db, OPEN, 12, { ...base(OPEN), state: 'amended' });
+
+    const { claimDeliveryAttempt } = await import('./payroll-delivery');
+    // Loaded before the period was unlocked: never amended, or an earlier correction.
+    expect(await claimDeliveryAttempt(STALE, null)).toBe(false);
+    expect(await claimDeliveryAttempt(STALE, FIRST_SEND)).toBe(false);
+    expect(await claimDeliveryAttempt(OPEN, AMENDED_AT)).toBe(false);
+    // The corrected report itself still goes out.
+    expect(await claimDeliveryAttempt(STALE, AMENDED_AT)).toBe(true);
+  });
+
+  it('sweeps corrected reports by their own attempt, not the first report', async () => {
+    const LOST = `${NS}-corrected-lost`;
+    const UNSURE = `${NS}-corrected-unsure`;
+    const DONE = `${NS}-corrected-done`;
+    const over = (id: string) => ({ payroll_sent_at: FIRST_SEND, amended_from_period_id: id });
+    await makePeriod(db, LOST, 8, over(LOST));
+    await makePeriod(db, UNSURE, 9, { ...over(UNSURE), payroll_attempt_at: SIGNED_AT });
+    await makePeriod(db, DONE, 10, {
+      ...over(DONE),
+      payroll_attempt_at: SIGNED_AT,
+      payroll_sent_at: new Date(SIGNED_AT.getTime() + 1000),
+    });
+
+    const { redrivePayrollDeliveries } = await import('./payroll-delivery');
+    const res = await redrivePayrollDeliveries();
+    expect(new Map(res.findings.map((f) => [f.periodId, f.outcome]))).toEqual(
+      new Map([
+        [LOST, 'redriven'],
+        [UNSURE, 'ambiguous'],
+      ]),
+    );
   });
 });

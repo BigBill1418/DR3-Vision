@@ -80,6 +80,7 @@ interface MonthRow {
   period_start: Date;
   period_end: Date;
   amended_from_period_id: string | null;
+  amended_at: Date | null;
   site: { name: string };
 }
 let monthRow: MonthRow | null = null;
@@ -138,6 +139,7 @@ function aMonth(over: Partial<MonthRow> = {}): MonthRow {
     period_start: new Date('2026-06-09'),
     period_end: new Date('2026-06-22'),
     amended_from_period_id: null,
+    amended_at: null,
     site: { name: 'DR3 Woodland' },
     ...over,
   };
@@ -212,6 +214,33 @@ describe('triggerPayrollDelivery: Excel file (ADR-0019.8 Am.2)', () => {
     expect(sent().htmlBody).toContain('left blank in the Excel file: Test &lt;Two&gt;.');
     expect(sent().workbook).toBeDefined();
     expect(publishNtfy).not.toHaveBeenCalled();
+  });
+
+  it('marks a corrected report as a replacement, in the email and both file names', async () => {
+    monthRow = aMonth({ amended_from_period_id: 'm1' });
+    triggerPayrollDelivery('m1');
+    await vi.waitFor(() => expect(sendPayrollPdf).toHaveBeenCalled(), SETTLE);
+    const name = 'bonus-2026-period-13-2026-06-09-to-2026-06-22-CORRECTED';
+    expect(sendPayrollPdf.mock.calls[0]![0]).toMatchObject({
+      filename: `${name}.pdf`,
+      workbook: { filename: `${name}.xlsx` },
+      subject: expect.stringMatching(/^\[AMENDED\] /),
+      htmlBody: expect.stringContaining('do not load this one on top of it.'),
+    });
+  });
+
+  it('claims the version read before rendering when the period is unlocked meanwhile', async () => {
+    generateBonusPdf.mockImplementationOnce(async () => {
+      monthRow = aMonth({ amended_from_period_id: 'm1', amended_at: new Date('2026-06-24') });
+      return { storageKey: 'k' };
+    });
+    const { prisma } = await import('@/lib/prisma');
+    triggerPayrollDelivery('m1');
+    await vi.waitFor(() => expect(prisma.bonusPayPeriod.updateMany).toHaveBeenCalled(), SETTLE);
+    expect(vi.mocked(prisma.bonusPayPeriod.updateMany).mock.calls[0]![0]).toMatchObject({
+      where: { id: 'm1', state: 'signed', amended_at: null },
+    });
+    await deliveryEnded();
   });
 
   it.each([

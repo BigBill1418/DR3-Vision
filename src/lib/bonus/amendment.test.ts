@@ -40,6 +40,7 @@ interface FullMonth extends AmendmentMonthRow {
   period_start: Date;
   period_end: Date;
   payroll_sent_at: Date | null;
+  payroll_attempt_at: Date | null;
   pdf_storage_key: string | null;
 }
 
@@ -91,6 +92,7 @@ function seedSignedMonth(over: Partial<FullMonth> = {}): FullMonth {
     amended_by_user_id: null,
     amended_at: null,
     payroll_sent_at: new Date(Date.UTC(2026, 5, 1, 12)),
+    payroll_attempt_at: new Date(Date.UTC(2026, 5, 1, 12)),
     pdf_storage_key: 'pdfs/bonus/woodland/2026-05/orig.pdf',
     ...over,
   };
@@ -222,8 +224,9 @@ describe('unlockMonthForAmendment', () => {
     expect(m.amended_at).toBeInstanceOf(Date);
     // PDF marker: amended_from_period_id self-reference lights the AMENDED marker.
     expect(m.amended_from_period_id).toBe('m1');
-    // Supersedes date preserved.
+    // Supersedes date preserved; the attempt is cleared so the correction can be sent.
     expect(m.payroll_sent_at).toBeInstanceOf(Date);
+    expect(m.payroll_attempt_at).toBeNull();
   });
 
   it('preserves the FULL prior signed state in an audit row (both signatures)', async () => {

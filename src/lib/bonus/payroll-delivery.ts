@@ -110,6 +110,11 @@ async function buildWorkbook(
 const escapeHtml = (s: string) =>
   s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
+/** Said on every corrected report: its amounts are totals, not differences. */
+const REPLACES_NOTE =
+  '<p><strong>This is a corrected report. It replaces any earlier report for this period.</strong> ' +
+  'The amounts are the full corrected totals, not the difference. If you already loaded the earlier Excel file, do not load this one on top of it.</p>';
+
 /** The email body: what is attached, and who has no usable employee code in Vision. */
 function payrollEmailBody(site: string, label: string, rows: PayrollRow[] | null): string {
   if (!rows) {
@@ -135,7 +140,14 @@ function payrollEmailBody(site: string, label: string, rows: PayrollRow[] | null
 export function triggerPayrollDelivery(monthId: string): void {
   const requestId = newRequestId();
   void (async () => {
+    // Which version this delivery is for, read BEFORE rendering: if the period is
+    // unlocked while the PDF is being made, the claim below no longer matches.
+    let version: { amended_at: Date | null } | null;
     try {
+      version = await prisma.bonusPayPeriod.findUnique({
+        where: { id: monthId },
+        select: { amended_at: true },
+      });
       await generateBonusPdf(monthId);
     } catch (err) {
       // P0-1: a reconciliation refusal already fired its own urgent page in
@@ -157,7 +169,7 @@ export function triggerPayrollDelivery(monthId: string): void {
       await pagePayrollFailure({
         monthId,
         title: 'Bonus PDF generation failed for a signed period',
-        body: `generateBonusPdf threw for month ${monthId}. The period is signed but no payroll PDF was produced, so nothing will be delivered to payroll. Re-trigger from the manager portal. Error: ${
+        body: `generateBonusPdf threw for month ${monthId}. The period is signed but no payroll PDF was produced, so nothing will be delivered to payroll. Vision tries again once a day. If that is too late, send the amounts by hand. For a corrected period, do not send the PDF on the period page: it is still the old one. Error: ${
           err instanceof Error ? err.message : String(err)
         }`,
         fingerprint: `payroll-pdf-failed:${monthId}`,
@@ -191,7 +203,7 @@ export function triggerPayrollDelivery(monthId: string): void {
         await pagePayrollFailure({
           monthId,
           title: 'Bonus PDF missing after generation (no storage key)',
-          body: `Month ${monthId} reported successful PDF generation but has no pdf_storage_key, so the signed payroll PDF cannot be attached or delivered. Re-trigger generation from the manager portal.`,
+          body: `Month ${monthId} reported successful PDF generation but has no pdf_storage_key, so the signed payroll PDF cannot be attached or delivered. Vision tries again once a day. If that is too late for payroll, send the report by hand.`,
           fingerprint: `payroll-pdf-missing-key:${monthId}`,
           priority: 'urgent',
         });
@@ -264,10 +276,10 @@ export function triggerPayrollDelivery(monthId: string): void {
       // NULL` and remains eligible for a clean re-drive once the gate clears —
       // rather than being frozen into the ambiguous state by a claim it never
       // used. Everything below this line is "Graph may already have it".
-      if (!(await claimDeliveryAttempt(monthId))) {
+      if (!(await claimDeliveryAttempt(monthId, version?.amended_at ?? null))) {
         log.warn(
           { requestId, monthId },
-          '[payroll-delivery] delivery attempt already claimed by another run; not sending again',
+          '[payroll-delivery] attempt already claimed, or the period was reopened since; not sending',
         );
         return;
       }
@@ -283,7 +295,9 @@ export function triggerPayrollDelivery(monthId: string): void {
           ? { workbook: { filename: payrollWorkbookFilename(month), buffer: workbook.buffer } }
           : {}),
         subject: `${isAmendment ? '[AMENDED] ' : ''}${site} processor bonus — ${label}`,
-        htmlBody: payrollEmailBody(site, label, workbook?.rows ?? null),
+        htmlBody:
+          (isAmendment ? REPLACES_NOTE : '') +
+          payrollEmailBody(site, label, workbook?.rows ?? null),
         isAmendment,
       });
 
@@ -315,16 +329,31 @@ export function triggerPayrollDelivery(monthId: string): void {
  * `payroll_sent_at: null` is in the guard as well as `payroll_attempt_at: null`.
  * They cannot disagree today (the stamp only ever follows a claim), but a future
  * backfill or hand-repair that sets one without the other must not be able to
- * unlock a second send of an already-delivered period.
+ * unlock a second send of an already-delivered period. An amended period is the
+ * exception: it keeps the first report's `payroll_sent_at`, and unlocking it
+ * cleared the attempt, so its corrected report can be claimed exactly once.
+ *
+ * `amendedAt` is the version the caller loaded. A delivery that was still running
+ * when the period was unlocked holds the old one, so it cannot send the old report
+ * as the corrected one or use up its attempt. `state` stops a send while unlocked.
  *
  * Exported ONLY so `payroll-redrive.db.test.ts` can race the real thing. A test
  * that re-types this `updateMany` into its own body would pass against a
  * read-then-write implementation — it would be measuring its own transcription,
  * not the guard. Do not call it from anywhere but the send path below.
  */
-export async function claimDeliveryAttempt(monthId: string): Promise<boolean> {
+export async function claimDeliveryAttempt(
+  monthId: string,
+  amendedAt: Date | null,
+): Promise<boolean> {
   const { count } = await prisma.bonusPayPeriod.updateMany({
-    where: { id: monthId, payroll_attempt_at: null, payroll_sent_at: null },
+    where: {
+      id: monthId,
+      state: 'signed',
+      amended_at: amendedAt,
+      payroll_attempt_at: null,
+      OR: [{ payroll_sent_at: null }, { amended_from_period_id: { not: null } }],
+    },
     data: { payroll_attempt_at: new Date() },
   });
   return count === 1;
@@ -376,9 +405,13 @@ export async function redrivePayrollDeliveries(
   const cutoff = new Date(now.getTime() - graceMinutes * 60_000);
 
   const candidates = await prisma.bonusPayPeriod.findMany({
-    where: { state: 'signed', payroll_sent_at: null },
+    where: {
+      state: 'signed',
+      OR: [{ payroll_sent_at: null }, { amended_from_period_id: { not: null } }],
+    },
     select: {
       id: true,
+      payroll_sent_at: true,
       period_number: true,
       period_year: true,
       payroll_attempt_at: true,
@@ -390,6 +423,11 @@ export async function redrivePayrollDeliveries(
 
   const findings: PayrollRedriveFinding[] = [];
   for (const p of candidates) {
+    // An amended period still carries the first report's stamp. Only a stamp newer
+    // than the current attempt confirms the corrected report.
+    if (p.payroll_sent_at && p.payroll_attempt_at && p.payroll_sent_at >= p.payroll_attempt_at) {
+      continue;
+    }
     // The instant the post-signature chain was triggered: the SECOND signature.
     const signedAt = [p.facility_signed_at, p.ops_signed_at]
       .filter((d): d is Date => d != null)
@@ -421,8 +459,9 @@ export async function redrivePayrollDeliveries(
         `${p.payroll_attempt_at.toISOString()} and never recorded a confirmed send. ` +
         `Payroll MAY already hold this report. Vision will not resend it — a duplicate ` +
         `payroll document is not something this system can undo. Check the payroll ` +
-        `mailbox: if the report did not arrive, re-trigger delivery from the manager ` +
-        `portal; if it did, mark the period paid.`,
+        `mailbox: if the report did not arrive, send it by hand from the ` +
+        `period page. If it did, nothing needs to be sent, but the period stays ` +
+        `signed and alerts continue until its state is corrected in the database.`,
       fingerprint: `payroll-ambiguous-send:${p.id}`,
       priority: 'urgent',
     });
