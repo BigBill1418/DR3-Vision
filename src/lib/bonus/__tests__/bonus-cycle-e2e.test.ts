@@ -177,6 +177,7 @@ interface PeriodRow {
   state: BonusPayPeriodState;
   total_payout_cents: number | null;
   amended_from_period_id: string | null;
+  amended_at: Date | null;
   pdf_storage_key: string | null;
   pdf_generated_at: Date | null;
   // ADR-0117 — the attempt marker. Present on the fixture row (as `null`) so
@@ -622,6 +623,7 @@ function p12(siteId: string, site: { code: string; name: string }, id: string): 
     state: 'draft',
     total_payout_cents: null,
     amended_from_period_id: null,
+    amended_at: null,
     pdf_storage_key: null,
     pdf_generated_at: null,
     payroll_attempt_at: null,

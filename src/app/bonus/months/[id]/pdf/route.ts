@@ -58,10 +58,24 @@ export async function GET(
       period_start: true,
       period_end: true,
       amended_from_period_id: true,
+      amended_at: true,
+      state: true,
+      pdf_generated_at: true,
     },
   });
   if (!month) return new Response('not found', { status: 404 });
   if (!month.pdf_storage_key) return new Response('pdf not generated', { status: 409 });
+
+  // Until a corrected period is signed again, the stored file is still the original.
+  const isCorrectedFile =
+    (month.state === 'signed' || month.state === 'paid') &&
+    month.amended_at !== null &&
+    month.pdf_generated_at !== null &&
+    month.pdf_generated_at > month.amended_at;
+  const filename = payrollReportFilename({
+    ...month,
+    amended_from_period_id: isCorrectedFile ? month.amended_from_period_id : null,
+  });
 
   const bucket = process.env['R2_BUCKET'];
   if (!bucket) return new Response('storage not configured', { status: 503 });
@@ -78,7 +92,7 @@ export async function GET(
     status: 200,
     headers: {
       'Content-Type': 'application/pdf',
-      'Content-Disposition': `attachment; filename="${payrollReportFilename(month)}"`,
+      'Content-Disposition': `attachment; filename="${filename}"`,
       'Cache-Control': 'private, no-store',
     },
   });

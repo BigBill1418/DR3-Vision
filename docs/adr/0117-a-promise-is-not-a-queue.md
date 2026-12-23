@@ -173,11 +173,12 @@ the chain was triggered.
 sweep skipped it. Found in review; production had no amended period, so no report was missed.
 
 **Fix.** Unlocking a period for amendment clears `payroll_attempt_at`. An amended period may then be claimed once, whatever
-its `payroll_sent_at`. For the sweep, a stamp confirms delivery only if it is not older than the current attempt. Periods
+its `payroll_sent_at`. The claim also requires `signed` and the `amended_at` read before rendering, so an old delivery
+still running when the period was unlocked cannot send the old report as the corrected one. For the sweep, a stamp confirms delivery only if it is not older than the current attempt. Periods
 that were never amended behave as before.
 
 **What Payroll sees.** The subject starts with `[AMENDED]`, both file names end in `-CORRECTED`, and the email says the
-report replaces any earlier one, that the amounts are full totals, and not to load both files.
+report replaces any earlier one, that the amounts are full totals, and not to load it on top of the earlier Excel file. A download is named `-CORRECTED` only once the corrected PDF has been made.
 
 **Alert wording.** Failure alerts no longer point to a re-send action that does not exist.
 
