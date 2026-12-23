@@ -23,10 +23,11 @@ export type AmendmentErrorCode =
   | 'group_not_pending';
 
 const MESSAGES: Record<AmendmentErrorCode, string> = {
-  // The close now runs at 7:00 AM on payroll day (ADR-0019.1 amendment), so the
+  // The close runs at 7:00 AM the day after the period ends (ADR-0019.1 amendment;
+  // from 2027 that is Monday, the day before sign-off — ADR-0019.8), so the
   // signature window is the reference point for when corrections can still land.
   period_not_draft:
-    'This pay period has closed for signatures — corrections can be approved until 7:00 AM on payroll day; after that, contact Bill (admin path).',
+    'This pay period has closed for signatures — corrections can be approved until 7:00 AM the day after the period ends; after that, contact Bill (admin path).',
   period_not_found: 'That pay period could not be found. Refresh the page and try again.',
   employee_not_in_site: 'That employee is not on this site’s roster for this pay period.',
   justification_too_short:

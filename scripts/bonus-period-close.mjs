@@ -2,12 +2,13 @@
 // Bonus period-close cron (ADR-0019.1 §3/§6, T-204). Replaces the monthly
 // `scripts/bonus-month-close.mjs`.
 //
-// Cadence (ADR-0019.1 §3 + 2026-07-07 amendment): the close fires at 07:00 PT on
-// the PAYROLL DAY — the day AFTER `period_end` — not 17:30 on period_end itself.
+// Cadence (ADR-0019.1 §3 + 2026-07-07 amendment): the close fires at 07:00 PT the
+// day AFTER `period_end`, not 17:30 on period_end itself. That is Tuesday for the
+// 2026 calendar and Monday from 2027; sign-off stays on Tuesday (ADR-0019.8).
 // The schedule is "daily 07:00 PT", not "every other Tuesday", because cron
 // cannot express "every other Tuesday" cleanly and the underlying decision is
 // keyed off the SEEDED `bonus_pay_periods.period_end = appToday() - 1 day`
-// (Pacific) anyway. On any day that is NOT a payroll day, nothing matches
+// (Pacific) anyway. On any other day, nothing matches
 // `state = 'draft' AND period_end = yesterday`, so the fire is a clean no-op.
 // This is the daily-tick + Pacific-aware date check that ADR-0019.1 §6 /
 // "Alternatives considered" explicitly prefers over a real cron (DST-robust).
@@ -42,7 +43,7 @@ const BASE = process.env.INTERNAL_BASE_URL ?? 'http://127.0.0.1:3000';
 const TOKEN = process.env.INTERNAL_CRON_TOKEN ?? '';
 
 // Close fire time, Pacific wall clock. ADR-0019.1 (2026-07-07 amendment):
-// 07:00 PT on the payroll day (the day after period_end).
+// 07:00 PT the day after period_end.
 const FIRE_HOUR_PT = 7;
 const FIRE_MINUTE_PT = 0;
 
@@ -123,7 +124,7 @@ function truncateBody(text, max = 300) {
 /**
  * Drive one close: POST the internal, loopback-guarded close route. The route
  * transitions every `draft` period whose `period_end == appToday() - 1 day`
- * (Pacific — the payroll day is the day after period_end) to
+ * (Pacific) to
  * `pending_signatures` via the audited state machine and fires the
  * signature-request email per newly-closed period. Resolves on success; throws
  * on transport / redirect / non-200 so the caller's try/catch logs it.
@@ -158,7 +159,7 @@ function sleep(ms) {
 // the close). The daily schedule matches ONLY `period_end == yesterday`, so if the
 // 07:00 POST fails and we simply "retry next tick", by tomorrow's 07:00 the just-
 // ended period no longer matches yesterday and its close is silently skipped for
-// good. Retrying WITHIN the same payroll day keeps the close keyed to the correct
+// good. Retrying WITHIN the same day keeps the close keyed to the correct
 // `period_end`. 6 attempts × 30 min ≈ a 07:00→09:30 window — long enough to ride
 // out an app restart / brief DB blip, short enough to finish well before the next
 // day's 07:00 fire.
@@ -181,7 +182,7 @@ const CLOSE_MAX_ATTEMPTS = 6;
 
 /**
  * Fire the 07:00 close, retrying on failure every 30 min up to CLOSE_MAX_ATTEMPTS
- * within the same payroll day. Never rejects — logs and returns so the caller can
+ * within the same day. Never rejects — logs and returns so the caller can
  * re-arm for tomorrow's 07:00. Loud, explicit give-up on exhaustion.
  */
 async function runCloseWithSameDayRetry() {
@@ -239,6 +240,6 @@ const isEntrypoint =
   process.argv[1] && import.meta.url === `file://${process.argv[1].replace(/\\/g, '/')}`;
 if (isEntrypoint) {
   setupShutdown();
-  logTs('cron host started — daily close anchored to 07:00 America/Los_Angeles (payroll day)');
+  logTs('cron host started — daily close anchored to 07:00 America/Los_Angeles (day after period_end)');
   scheduleNext();
 }

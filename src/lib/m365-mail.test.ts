@@ -250,6 +250,37 @@ describe('sendPayrollPdf — success', () => {
   });
 });
 
+describe('sendPayrollPdf: Excel file beside the PDF (ADR-0019.8 Am.2)', () => {
+  it('posts both attachments and audits both names', async () => {
+    seedSignedMonth();
+    const posted: unknown[] = [];
+    const req = {
+      header: () => req,
+      post: async (body: unknown) => {
+        posted.push(body);
+      },
+    };
+    __testing.setClientFactory(() => ({ api: () => req }) as never);
+
+    const res = await sendPayrollPdf({
+      ...baseOpts(),
+      workbook: { filename: 'bonus.xlsx', buffer: Buffer.from('xlsx') },
+    });
+
+    expect(res.delivered).toBe(true);
+    const message = (posted[0] as { message: { attachments: Array<Record<string, unknown>> } })
+      .message;
+    expect(message.attachments.map((a) => [a['name'], a['contentType']])).toEqual([
+      [baseOpts().filename, 'application/pdf'],
+      ['bonus.xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'],
+    ]);
+    expect(auditRows[0]!.after).toMatchObject({
+      filename: baseOpts().filename,
+      workbook_filename: 'bonus.xlsx',
+    });
+  });
+});
+
 describe('sendPayrollPdf — retry then succeed', () => {
   it('retries on 429 then succeeds; records retry + success metrics', async () => {
     const month = seedSignedMonth();

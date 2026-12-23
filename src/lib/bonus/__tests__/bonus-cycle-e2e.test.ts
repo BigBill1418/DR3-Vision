@@ -117,6 +117,13 @@ vi.mock('@/lib/bonus/reconcile-fetch', () => ({
   })),
 }));
 
+// Excel rows: empty, to match the stubbed 0-cent total above. The rows and the file
+// have their own suite (payroll-workbook.test.ts).
+vi.mock('@/lib/bonus/payroll-workbook', () => ({
+  loadPayrollRows: async () => [],
+  buildPayrollWorkbook: async () => Buffer.from('xlsx'),
+}));
+
 // @aws-sdk/client-s3: stub the R2 fetch so the REAL triggerPayrollDelivery runs
 // end-to-end (PDF → R2 GetObject → sendPayrollPdf → signed -> paid) in-process.
 // The R2 fetch is the one external leg we cannot run live; returning a tiny
@@ -253,8 +260,9 @@ function matchPeriod(p: PeriodRow, where: Record<string, unknown>): boolean {
       continue;
     }
     if (k === 'period_end') {
-      const c = v as { gte?: Date; equals?: Date };
+      const c = v as { gte?: Date; lte?: Date; equals?: Date };
       if (c.gte && p.period_end.getTime() < c.gte.getTime()) return false;
+      if (c.lte && p.period_end.getTime() > c.lte.getTime()) return false;
       if (c.equals && p.period_end.getTime() !== c.equals.getTime()) return false;
       continue;
     }
@@ -1078,6 +1086,35 @@ describe('T-213 — auto-override escalation path', () => {
     expect(attest.lines[1]).toContain('did not sign by 09:00 AM PT');
   });
 
+  it('2027 period 1 (ends Sunday): closes Monday, stays open to sign all Monday, auto-signs Tuesday', async () => {
+    store.periods = [
+      {
+        ...p12(WOODLAND, SITE, 'wl-2027-p1'),
+        period_number: 1,
+        period_year: 2027,
+        period_start: dayUTC(2026, 11, 22),
+        period_end: dayUTC(2027, 0, 3),
+        pay_date: dayUTC(2027, 0, 8),
+      },
+    ];
+    store.entries = [{ bonus_pay_period_id: 'wl-2027-p1', mattress_count: 60 }];
+
+    // Monday 07:00 PT: the close cron targets yesterday, the Sunday end.
+    await closePayPeriodsDueForSignature(db() as never, dayUTC(2027, 0, 3));
+    expect(periodById('wl-2027-p1').state).toBe('pending_signatures');
+    publishNtfy.mockClear();
+
+    for (const tier of ['t1', 't2', 't3', 't4'] as const) {
+      await runEscalationTier({ db: db(), tier, now: dayUTC(2027, 0, 4) });
+    }
+    expect(publishNtfy).not.toHaveBeenCalled();
+    expect(periodById('wl-2027-p1').state).toBe('pending_signatures');
+
+    const t3 = await runEscalationTier({ db: db(), tier: 't3', now: dayUTC(2027, 0, 5) });
+    expect(t3.autoSigned).toBe(2);
+    expect(periodById('wl-2027-p1').state).toBe('signed');
+  });
+
   it('does NOT auto-sign when the configured auto-override actor is inactive (risk mitigation)', async () => {
     store.users = store.users.map((u) => (u.id === 'bill' ? { ...u, is_active: false } : u));
     vi.setSystemTime(new Date('2026-06-09T16:00:00Z'));
@@ -1105,7 +1142,7 @@ describe('T-213 — auto-override escalation path', () => {
 describe('payroll delivery → paid vs. t4 deadline-miss (T-211 step 5 / T-206)', () => {
   const SITE = { code: 'woodland', name: 'DR3 Woodland' };
   // Period 12 closed Mon Jun 8; the t4 09:30 PT fire runs on Tue Jun 9, where
-  // yesterdayKey(Jun 9) == period_end (Jun 8) — so the period is in t4 scope.
+  // signoffDayFor(Jun 8) == Jun 9 — so the period is in t4 scope.
   const T4_TODAY = dayUTC(2026, 5, 9);
 
   beforeEach(() => {

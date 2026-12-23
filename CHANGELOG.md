@@ -9,6 +9,21 @@ the Pacific day the work happened, not by the commit stamp. (Two 2026-08-10
 entries were briefly headed 2026-08-11 for exactly this reason; corrected
 2026-08-10.)
 
+## 2026-12-23 (PST) — Bonus: Excel file for Payroll, period 8 paid on Friday (ADR-0019.8 Amendment 2)
+
+- The payroll email now carries an Excel file (employee code, name, amount) beside the signed PDF, as Payroll asked
+  for Paycom. People without an employee code in Vision have a blank cell and are named in the email. If the Excel
+  file cannot be built, the PDF is sent alone, the email says so and the operator is paged.
+- 2027 period 8 is paid Friday 2027-04-16, not Thursday 2027-04-15 (migration `20260873_adr0019_8_am2_p8_pay_date`).
+
+## 2026-12-23 (PST) — Bonus: sign-off stays on Tuesday for periods that end on Sunday (ADR-0019.8 Amendment 1)
+
+- `src/lib/bonus/escalation.ts`: all four tiers run on the first Tuesday after a period ends, instead of the day after.
+  A 2027 period closes Monday 07:00 PT, is auto-signed Tuesday 09:00 and checked for a missed deadline at 09:30. Before
+  this it would have been auto-signed Monday 09:00, two hours after the close. Periods ending on Monday are unchanged.
+- The message on a closed period now says corrections stop at 7:00 AM the day after the period ends; "payroll day" is
+  no longer that day. OPEN-ITEMS 0.NM (NM-2).
+
 ## 2026-12-23 (PST) — Bonus: 2027 pay calendar, clearer period names (ADR-0019.8)
 
 - From 2026-12-22 both sites got "No open pay period" because the hand-loaded calendar ended 2026-12-21. The 2027

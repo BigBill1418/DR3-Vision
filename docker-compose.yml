@@ -380,18 +380,18 @@ services:
     #
     # Long-running Node daemon (same shape as `mymrc-scrape`): a single process
     # under a single `unless-stopped` restart policy that sleeps until the next
-    # 17:30 America/Los_Angeles instant (recomputed each cycle off the Pacific
+    # 07:00 America/Los_Angeles instant (recomputed each cycle off the Pacific
     # wall clock, so it survives the Mar/Nov DST shifts) and on each fire POSTs
     # the app's internal, loopback-guarded close route
     # (`/api/internal/bonus/close-months`). That route transitions every draft
-    # pay-period whose `period_end == appToday()` (Pacific) to
+    # pay-period whose `period_end` was yesterday (Pacific) to
     # `pending_signatures` via the audited state machine and emails the facility
-    # signer for each newly-closed period. On a non-period-end day no period
+    # signer for each newly-closed period. On any other day no period
     # matches and the fire is a clean no-op.
     #
-    # Schedule note: ADR-0019.1 §3 specifies "Mon 17:30 PT", but the daemon
-    # fires DAILY at 17:30 PT — cron can't express "every other Monday" cleanly
-    # and the close decision is keyed off the seeded `period_end` matching today,
+    # Schedule note: the close belongs to every other Monday (ADR-0019.8), but the daemon
+    # fires DAILY at 07:00 PT — cron can't express "every other Monday" cleanly
+    # and the close decision is keyed off the seeded `period_end` being yesterday,
     # so daily-tick + Pacific date check is the ADR-preferred (DST-robust) shape.
     #
     # Idempotent: the route only matches `state = 'draft'`, so a second fire on
@@ -445,13 +445,13 @@ services:
     #
     # Long-running Node daemon (same shape as `bonus-period-close`): a single
     # process under a single `unless-stopped` restart policy that sleeps until the
-    # next of four Pacific wall-clock fire times — 06:00 (t1), 07:30 (t2), 08:30
-    # (t3), 09:00 (t4) America/Los_Angeles, recomputed each cycle so it survives
+    # next of four Pacific wall-clock fire times — 07:10 (t1), 07:30 (t2), 09:00
+    # (t3), 09:30 (t4) America/Los_Angeles, recomputed each cycle so it survives
     # the Mar/Nov DST shifts — and on each fire POSTs the app's internal,
     # loopback-guarded escalation route
     # (`/api/internal/bonus/escalation-check?tier=<t1|t2|t3|t4>`). That route
-    # examines yesterday's-close periods (`period_end == appToday() - 1 day`,
-    # Pacific) and per still-unsigned slot:
+    # examines periods whose sign-off day (first Tuesday after `period_end`,
+    # Pacific, ADR-0019.8 Amendment 1) is today, and per still-unsigned slot:
     #   t1 → low-urgency "still unsigned" ntfy
     #   t2 → urgent ntfy listing the override-authorized humans
     #   t3 → AUTO-OVERRIDE: system-sign each unsigned slot as the chain's
@@ -459,17 +459,17 @@ services:
     #        fire the PDF + M365 payroll delivery (the actor must be ACTIVE first,
     #        else urgent ntfy + NO auto-sign — risk mitigation)
     #   t4 → (T-206) urgent payroll-deadline-missed ntfy for any period not yet
-    #        `paid` at 09:00 PT
+    #        `paid` at 09:30 PT
     #
     # Schedule note: the daemon fires DAILY at each time. ADR-0019.1's escalation
-    # is "every other Tuesday", but the route keys off the seeded `period_end`
-    # matching yesterday, so on a non-period morning no period matches and the
+    # is "every other Tuesday", but the route keys off the sign-off day of the seeded
+    # `period_end`, so on any other morning no period matches and the
     # fire is a clean no-op (daily-tick + Pacific date check, DST-robust — same
     # rationale as the period-close daemon).
     #
     # Idempotent: t1/t2/t4 are fingerprinted+cooled in the ntfy helper; t3's
     # auto-override is rejected by `recordSignature` for an already-signed slot,
-    # so a manual sign before 08:30 (or a restart-triggered re-POST) is never
+    # so a manual sign before 09:00 (or a restart-triggered re-POST) is never
     # double-overridden.
     image: dr3-vision-app:local
     container_name: dr3-vision-bonus-escalation-check

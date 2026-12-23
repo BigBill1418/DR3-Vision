@@ -116,7 +116,10 @@ export const EXCHANGE_MESSAGE_LIMIT_MAX_BYTES = 150 * 1024 * 1024;
 export function messageLimitBytes(): number {
   const raw = Number(process.env['M365_MAIL_MAX_MESSAGE_BYTES']?.trim());
   if (!Number.isFinite(raw) || raw <= 0) return EXCHANGE_MESSAGE_LIMIT_DEFAULT_BYTES;
-  return Math.min(Math.max(Math.floor(raw), GRAPH_INLINE_SEND_LIMIT_BYTES), EXCHANGE_MESSAGE_LIMIT_MAX_BYTES);
+  return Math.min(
+    Math.max(Math.floor(raw), GRAPH_INLINE_SEND_LIMIT_BYTES),
+    EXCHANGE_MESSAGE_LIMIT_MAX_BYTES,
+  );
 }
 
 // The ceiling covers the whole request, not just `contentBytes`. We charge the
@@ -138,6 +141,8 @@ export interface SendPayrollPdfArgs {
   monthId: string;
   pdfBuffer: Buffer;
   filename: string;
+  /** Excel file for Paycom (ADR-0019.8 Am.2). Absent when it could not be built. */
+  workbook?: { filename: string; buffer: Buffer };
   subject: string;
   htmlBody: string;
   isAmendment: boolean;
@@ -619,10 +624,7 @@ async function uploadAttachmentBytes(
       }
       return res;
     });
-    log.debug(
-      { requestId, filename, start, end, total },
-      '[m365-mail] uploaded attachment chunk',
-    );
+    log.debug({ requestId, filename, start, end, total }, '[m365-mail] uploaded attachment chunk');
   }
 }
 
@@ -899,6 +901,16 @@ export async function sendPayrollPdf(args: SendPayrollPdfArgs): Promise<SendPayr
     subject: args.subject,
     htmlBody: args.htmlBody,
     attachment: { filename: args.filename, buffer: args.pdfBuffer, contentType: 'application/pdf' },
+    ...(args.workbook
+      ? {
+          attachments: [
+            {
+              ...args.workbook,
+              contentType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            },
+          ],
+        }
+      : {}),
     importance: args.isAmendment ? 'high' : 'normal',
   });
 
@@ -906,6 +918,7 @@ export async function sendPayrollPdf(args: SendPayrollPdfArgs): Promise<SendPayr
     subject: args.subject,
     recipient: config.payrollTo,
     filename: args.filename,
+    workbook_filename: args.workbook?.filename ?? null,
     is_amendment: args.isAmendment,
     graph_request_id: result.messageId,
     retry_count: result.retries,

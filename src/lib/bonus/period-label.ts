@@ -63,3 +63,8 @@ export function payrollReportFilename(p: PayrollPeriod): string {
   const n = String(p.period_number).padStart(2, '0');
   return `bonus-${p.period_year}-period-${n}-${iso(p.period_start)}-to-${iso(p.period_end)}.pdf`;
 }
+
+/** The Excel file sent beside the signed report: same name, `.xlsx`. */
+export function payrollWorkbookFilename(p: PayrollPeriod): string {
+  return payrollReportFilename(p).replace(/\.pdf$/, '.xlsx');
+}
