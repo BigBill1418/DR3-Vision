@@ -49,6 +49,12 @@ item below that names Kelsey as a dependency in that light.
   processors had no employee number in Vision (Eugene: 0 of 3), and nobody has confirmed that the numbers on file are
   the Paycom employee codes. Vision accepts 4 digits only. A missing or shared code is left blank and named in the
   email.
+- NM-9 (**OPEN, defect found 2026-12-23, separate PR**): a corrected and re-signed period is never emailed to Payroll.
+  Verified-open-because `unlockMonthForAmendment` keeps `payroll_sent_at`, nothing clears `payroll_attempt_at`, and
+  `claimDeliveryAttempt` needs both to be null. No period in production has ever been amended (0 rows, 0 audit rows).
+  Until fixed, send an amended report by hand. The fix must also mark the Excel file as a replacement with full amounts,
+  so that Payroll does not load both.
+- NM-10 (**OPEN, same PR as NM-9**): the failure alerts say to re-send from the manager portal, but no such action exists.
 
 ## 0.NL — 2026-12-20 a sampled trace header could make GlitchTip store a transaction (ADR-0022 Am.4)
 
