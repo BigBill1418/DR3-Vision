@@ -3,12 +3,12 @@
 // existing callers don't break).
 //
 // Daily at 07:00 America/Los_Angeles (ADR-0019.1 amendment 2026-07-07 — the
-// close moved from 17:30 on period_end DAY to 07:00 on the payroll day AFTER
+// close moved from 17:30 on period_end DAY to 07:00 the day AFTER
 // period_end), the fleet cron (`scripts/bonus-period-close.mjs`) POSTs here. We
 // transition every draft pay-period whose `period_end` is the Pacific calendar
 // day BEFORE today (`previousDayKey(appToday())`) to `pending_signatures` (via
 // the state machine, audited), then email the facility-manager signer for each
-// newly-closed period (signature-request, fail-open). On a non-payroll day no
+// newly-closed period (signature-request, fail-open). On any other day no
 // period matches, so the run is a clean no-op.
 //
 // INTERNAL-ONLY: like /metrics and /internal/bonus-pdf, any request carrying a
@@ -32,11 +32,11 @@ export async function POST(req: Request): Promise<Response> {
   const denied = guardInternalCron(req);
   if (denied) return denied;
 
-  // The close fires at 07:00 PT on the payroll day AFTER period_end, so it
+  // The close fires at 07:00 PT the day AFTER period_end, so it
   // targets periods whose `period_end` was YESTERDAY (Pacific). `appToday()`
   // keys off the Pacific zone; `previousDayKey` steps back one @db.Date day
   // (DST-safe — a @db.Date has no wall-clock). The state machine still filters
-  // `state = 'draft'`, so a re-fire on the same payroll day is a clean no-op.
+  // `state = 'draft'`, so a re-fire on the same day is a clean no-op.
   const { transitioned } = await closePayPeriodsDueForSignature(
     prisma as never,
     previousDayKey(appToday()),

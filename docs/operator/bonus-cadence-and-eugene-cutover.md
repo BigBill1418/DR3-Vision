@@ -11,9 +11,9 @@ draft listed open options, this runbook records the decisions Bill actually made
 
 > **Calendar from 2026-12-22 (ADR-0019.8).** Pay periods now run **Monday to Sunday**, 14 days, after one 13-day
 > period (Tue 2026-12-22 to Sun 2027-01-03). The Tuesday to Monday dates below describe the 2026 calendar and the June
-> 2026 cutover. The close runs daily at 07:00 PT and closes a period the morning after it ends, so on **Monday**. The
-> sign-off day for periods ending on Sunday is tracked in OPEN-ITEMS 0.NM (NM-2). The calendar is loaded by hand each
-> year: **2028 must be loaded before 2027-12-20**, and nothing warns when it runs out.
+> 2026 cutover. The close runs daily at 07:00 PT and closes a period the morning after it ends, so on **Monday**.
+> Sign-off stays on **Tuesday**: automatic signature 09:00 PT, deadline check 09:30 PT. The calendar is loaded by hand
+> each year: **2028 must be loaded before 2027-12-20**, and nothing warns when it runs out.
 
 **Who does this:** Bill, with a SVdP M365 admin on standby only if an Entra
 account needs fixing.

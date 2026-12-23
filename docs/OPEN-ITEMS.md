@@ -25,10 +25,11 @@ item below that names Kelsey as a dependency in that light.
   ends 2026-12-21) and no migration for later periods. Production was loaded directly on 2026-12-23 at about 00:45
   PT. After deploy: migration recorded as applied, still 26 periods for 2027 per site and 52 audit rows labelled
   `migration:adr-0019.8`.
-- NM-2 (**OPEN, needed before Monday 2027-01-04 07:00 PT**): sign-off day. `escalation.ts` runs every tier the day
-  after `period_end`, so a period ending Sunday would be auto-signed Monday 09:00 PT, two hours after it closes. Bill
-  decided 2026-12-23 that sign-off stays on **Tuesday** of pay week; the close stays Monday 07:00. Separate PR, held
-  until Payroll confirms that Tuesday 09:30 still works with Paycom.
+- NM-2 (**built, HELD for Payroll; must be live before Monday 2027-01-04 09:00 PT**): sign-off day.
+  Verified-open-because `escalation.ts` ran every tier the day after `period_end`, so a period ending Sunday would be
+  auto-signed Monday 09:00 PT, two hours after it closes. Bill decided 2026-12-23 that sign-off stays on **Tuesday**;
+  the close stays Monday 07:00 (ADR-0019.8 Amendment 1). Do not merge until Payroll confirms that Tuesday 09:30 still
+  works with Paycom.
 - NM-3 (**OPEN, due before 2027-12-20**): load the 2028 pay calendar by hand (new migration plus seed CSV). The 2027
   calendar ends 2027-12-19 and nothing will warn anyone: an automatic warning was offered and **declined by Bill on
   2026-12-23**. Do not build one without asking him again.

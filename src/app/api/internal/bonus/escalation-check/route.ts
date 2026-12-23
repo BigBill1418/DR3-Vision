@@ -2,8 +2,8 @@
 //
 // Mirrors the period-close design (T-204): the thin Pacific-aware daemon
 // `scripts/bonus-escalation-check.mjs` POSTs here at four Pacific wall-clock
-// times every day (no-op on a non-Tuesday because nothing matches the
-// "yesterday's-close" window), one tier per fire:
+// times every day (no-op on a non-Tuesday because no period's
+// sign-off day is today), one tier per fire:
 //
 //   tier=t1  07:10 PT  low-urgency post-close nudge per still-unsigned slot
 //                      (moved from 06:00 per the ADR-0019.1 2026-07-07
@@ -22,17 +22,14 @@
 //                      (better to miss with an explicit alert than fail silently
 //                      — addendum risk-mitigation row).
 //   tier=t4  09:30 PT  (T-206) urgent payroll-deadline-missed ntfy for any
-//                      yesterday's-period row that has not reached `paid`.
+//                      period due today that has not reached `paid`.
 //
-// SCOPE — "yesterday's-close" periods (ADR-0019.1 §6): the close cron now fires
-// 07:00 PT on the payroll day (the day after period_end) moving
-// `draft -> pending_signatures`; the escalation tiers fire the SAME morning
-// starting 07:10, so they examine periods whose `period_end` is the Pacific
-// calendar day BEFORE today. We derive that key from `appToday()` (Pacific)
-// minus one day so the run is deterministic and DST-safe. (This "yesterday"
-// scoping is unchanged by the 2026-07-07 amendment — only the close's own fire
-// time moved from 17:30-on-period_end to 07:00-on-payroll-day, which now aligns
-// with the escalation window.)
+// SCOPE — periods whose sign-off day is today: the first Tuesday after
+// `period_end` (`signoffDayFor`, ADR-0019.8 Amendment 1). The close cron moves a
+// period `draft -> pending_signatures` at 07:00 PT the day after `period_end`. A
+// 2026 period (Monday end) closes and is signed off the same Tuesday; a 2027
+// period (Sunday end) closes Monday and is signed off Tuesday. We pass
+// `appToday()` (Pacific) so the run is deterministic and DST-safe.
 //
 // INTERNAL-ONLY: like /api/internal/bonus/close-months, any request carrying a
 // `cf-connecting-ip` header (public Cloudflare tunnel) gets a 404. The cron
@@ -63,10 +60,7 @@ export async function POST(req: Request): Promise<Response> {
   }
   const tier: EscalationTier = tierParam;
 
-  // The escalation tiers fire the morning AFTER the Mon 17:30 PT close, so they
-  // examine yesterday's-close periods. `appToday()` keys off the Pacific zone
-  // (the fires land 06:00–09:30 PT, already past UTC midnight — a raw Date would
-  // resolve to the wrong calendar day).
+  // `appToday()` keys off the Pacific zone; a raw Date would resolve to the UTC day.
   const result = await runEscalationTier({ db: prisma, tier, now: appToday() });
 
   log.info(

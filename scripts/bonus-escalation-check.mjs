@@ -12,7 +12,7 @@
 // state machine is never re-implemented in plain `.mjs`.
 //
 // Four daily fires (Pacific wall clock — ADR-0019.1 §3 timeline, 2026-07-07
-// amendment: the close now fires 07:00 PT on the payroll day, so t1 moved from
+// amendment: the close now fires 07:00 PT the day after period_end, so t1 moved from
 // 06:00 — which now predates the close — to 07:10, a post-close nudge):
 //   07:10 PT → tier t1  (low-urgency "still unsigned" post-close nudge)
 //   07:30 PT → tier t2  (urgent ntfy + override-authorized humans in the body)
@@ -21,10 +21,10 @@
 //
 // Schedule note (same shape as period-close): the daemon fires DAILY at each
 // time. ADR-0019.1's escalation is "every other Tuesday", but cron/this loop
-// can't express that cleanly and the route keys off SEEDED `period_end ==
-// appToday() - 1 day` (Pacific) anyway. On any morning that is NOT the day after
-// a period-end Monday, no period matches the yesterday's-close window, so the
-// fire is a clean no-op. Deriving the next fire instant from the Pacific wall
+// can't express that cleanly and the route picks the periods whose sign-off day
+// (first Tuesday after the SEEDED `period_end`, ADR-0019.8 Amendment 1) is today.
+// On any other morning no period matches, so the fire is a clean no-op (t4 still
+// reports a period left unpaid from an earlier sign-off day). Deriving the next fire instant from the Pacific wall
 // clock each cycle keeps it correct across the Mar/Nov DST shifts.
 //
 // Idempotent: t1/t2/t4 are fingerprinted+cooled in the ntfy helper; t3's

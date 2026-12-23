@@ -8,7 +8,7 @@
 // behind the state machine.
 //
 // The four tiers (one per fire):
-//   t1 06:00 PT — low-urgency ntfy per still-unsigned slot.
+//   t1 07:10 PT — low-urgency ntfy per still-unsigned slot.
 //   t2 07:30 PT — urgent ntfy per still-unsigned slot; body lists the
 //                 override-authorized humans from the signature chain.
 //   t3 09:00 PT — AUTO-OVERRIDE: sign each still-unsigned slot AS the chain's
@@ -19,12 +19,15 @@
 //                 actor MUST be a valid ACTIVE user first — else urgent ntfy +
 //                 NO auto-sign (addendum risk-mitigation row).
 //   t4 09:30 PT — (T-206) urgent payroll-deadline-missed ntfy for any
-//                 yesterday's-period that has not reached `paid`.
+//                 period due today that has not reached `paid`.
 //
-// SCOPE: "yesterday's-close" periods — `state IN ('pending_signatures',
-// 'partially_signed')` (t1–t3) or `state != 'paid'` (t4) AND `period_end ==
-// appToday() - 1 day` (Pacific). The `now` passed in is the @db.Date-shaped
-// Pacific "today" key; we subtract one calendar day for the period_end match.
+// SCOPE (ADR-0019.8 Amendment 1): periods whose SIGN-OFF DAY is today, where the
+// sign-off day is the first Tuesday after `period_end` (`signoffDayFor`). A 2026
+// period ends on Monday and is signed off the next day; a 2027 period ends on
+// Sunday, closes Monday 07:00 PT and is signed off on Tuesday. t1–t3 take
+// `pending_signatures` / `partially_signed`; t4 takes every live unpaid state and
+// also reports periods whose sign-off day has passed. `now` is the @db.Date-shaped
+// Pacific "today" key.
 
 import type { Prisma, PrismaClient } from '@prisma/client';
 import { recordSignature, type SignatureSlot } from '@/lib/bonus/signatures';
@@ -37,7 +40,7 @@ import { log } from '@/lib/observability/logger';
 // Tiers
 // ────────────────────────────────────────────────────────────────────
 
-/** The four escalation fires (06:00 / 07:30 / 09:00 / 09:30 PT). */
+/** The four escalation fires (07:10 / 07:30 / 09:00 / 09:30 PT). */
 export type EscalationTier = 't1' | 't2' | 't3' | 't4';
 
 const TIERS: ReadonlySet<string> = new Set<EscalationTier>(['t1', 't2', 't3', 't4']);
@@ -63,13 +66,13 @@ const TIER_PRIORITY = { t1: 'default', t2: 'urgent' } as const;
 // DB seams (structural — production passes the Prisma singleton; tests inject)
 // ────────────────────────────────────────────────────────────────────
 
-/** One yesterday's-close period row the escalation logic reads. */
+/** One period row the escalation logic reads. */
 export interface EscalationPeriodRow {
   id: string;
   site_id: string;
   period_number: number;
   period_year: number;
-  /** @db.Date-shaped period-end key — used by t4 to tell a stranded (older) period from today's deadline. */
+  /** @db.Date-shaped period-end key — gives the sign-off day (`signoffDayFor`). */
   period_end: Date;
   state: string;
   facility_signed_by_user_id: string | null;
@@ -97,7 +100,7 @@ export interface RunEscalationOpts {
 
 export interface RunEscalationResult {
   tier: EscalationTier;
-  /** Yesterday's-close periods examined for this tier. */
+  /** Periods examined for this tier. */
   periodsExamined: number;
   /**
    * Count of ntfy publishes that were DELIVERED (`sent`) or
@@ -136,11 +139,21 @@ function slotUnsigned(row: EscalationPeriodRow, slot: SignatureSlot): boolean {
     : row.ops_signed_by_user_id === null;
 }
 
-/** Pacific-calendar yesterday for a @db.Date-shaped Pacific "today" key. */
-export function yesterdayKey(now: Date): Date {
-  // `now` is UTC-midnight of the Pacific calendar day; stepping one @db.Date day
-  // back is a pure UTC-day subtraction (no DST seam — these are date-only keys).
-  return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - 1));
+const TUESDAY = 2;
+
+/** Step a @db.Date-shaped key by whole days (UTC-midnight; no DST seam). */
+function addDays(day: Date, days: number): Date {
+  return new Date(day.getTime() + days * 86_400_000);
+}
+
+/**
+ * The day a period is signed off: the first Tuesday AFTER `period_end`.
+ *
+ * Monday end → the next day. Sunday end → two days later, which leaves the
+ * signers all of Monday after the 07:00 PT close (ADR-0019.8 Amendment 1).
+ */
+export function signoffDayFor(periodEnd: Date): Date {
+  return addDays(periodEnd, (TUESDAY - periodEnd.getUTCDay() + 7) % 7 || 7);
 }
 
 /** `YYYY-MM-DD` of a @db.Date-shaped key (UTC-midnight; no DST seam). */
@@ -159,7 +172,6 @@ function daysBetween(earlier: Date, later: Date): number {
 
 export async function runEscalationTier(opts: RunEscalationOpts): Promise<RunEscalationResult> {
   const { db, tier, now } = opts;
-  const periodEnd = yesterdayKey(now);
 
   const result: RunEscalationResult = {
     tier,
@@ -173,18 +185,20 @@ export async function runEscalationTier(opts: RunEscalationOpts): Promise<RunEsc
   };
 
   if (tier === 't4') {
-    await runDeadlineMissed(db, periodEnd, result);
+    await runDeadlineMissed(db, now, result);
     return result;
   }
 
-  // t1–t3: only periods still awaiting signatures.
-  const periods = await db.bonusPayPeriod.findMany({
+  // t1–t3: only periods still awaiting signatures whose sign-off day is today. The
+  // first Tuesday after a period is 1–7 days out, so the query looks back 7 days.
+  const recent = await db.bonusPayPeriod.findMany({
     where: {
-      period_end: periodEnd,
+      period_end: { gte: addDays(now, -7), lte: addDays(now, -1) },
       state: { in: ['pending_signatures', 'partially_signed'] },
     },
     select: PERIOD_SELECT,
   });
+  const periods = recent.filter((p) => signoffDayFor(p.period_end).getTime() === now.getTime());
   result.periodsExamined = periods.length;
 
   for (const period of periods) {
@@ -436,45 +450,50 @@ const T4_LIVE_DEADLINE_STATES = [
 
 async function runDeadlineMissed(
   db: EscalationDb,
-  periodEnd: Date,
+  now: Date,
   result: RunEscalationResult,
 ): Promise<void> {
   // Periods still in the live lifecycle (not yet `paid`) whose payroll deadline
-  // has arrived or PASSED. Two cases, distinguished by `period_end`:
+  // has arrived or PASSED. Two cases, distinguished by the sign-off
+  // day (`signoffDayFor`):
   //
-  //   period_end == yesterday  → TODAY's 09:30 PT deadline missed: the PDF did
+  //   sign-off day == today    → TODAY's 09:30 PT deadline missed: the PDF did
   //                              not ship (M365/R2 outage after auto-override, or
   //                              never signed). Bill intervenes for today's run.
-  //   period_end <  yesterday  → STRANDED: the period missed its ENTIRE escalation
+  //   sign-off day <  today    → STRANDED: the period missed its ENTIRE escalation
   //                              window on an earlier day (the daemon or app was
   //                              down that morning, so t1–t4 never processed it)
   //                              and it is still not `paid`.
+  //
+  // A period that ended on Sunday is not due yet on Monday, so it is left out.
   //
   // BUGFIX (audit P1-4, 2026-07-21): this query used `period_end == yesterday`
   // ONLY, so a period whose window was missed was never re-examined and stranded
   // FOREVER unpaged. We now look back with `lte` so a stranded period is
   // re-detected and PAGES every 09:30 PT run until an operator resolves it.
   // We deliberately do NOT auto-sign a stranded period late: ADR-0019.1's
-  // auto-override is bound to the tight Tue 09:00/09:30 PT window (t3 keeps its
-  // `period_end == yesterday` scoping), and signing days after the payroll
+  // auto-override is bound to the tight Tue 09:00/09:30 PT window (t3 only
+  // takes periods whose sign-off day is today), and signing days after the payroll
   // deadline is out of policy — the correct action is an operator intervention,
   // which this urgent page requests.
   //
   // Archival/terminal states are excluded (see T4_LIVE_DEADLINE_STATES) so
   // historical imports / skipped / amended periods never false-page, no matter
   // how far back the `lte` reaches.
-  const live = await db.bonusPayPeriod.findMany({
-    where: { period_end: { lte: periodEnd }, state: { in: [...T4_LIVE_DEADLINE_STATES] } },
+  const unpaid = await db.bonusPayPeriod.findMany({
+    where: { period_end: { lte: addDays(now, -1) }, state: { in: [...T4_LIVE_DEADLINE_STATES] } },
     select: PERIOD_SELECT,
   });
+  const live = unpaid.filter((p) => signoffDayFor(p.period_end).getTime() <= now.getTime());
   result.periodsExamined = live.length;
 
-  const yesterdayMs = periodEnd.getTime();
   for (const period of live) {
     const periodLabel = `Period ${period.period_number} (${period.period_year})`;
 
-    if (period.period_end.getTime() < yesterdayMs) {
-      const daysLate = daysBetween(period.period_end, periodEnd);
+    const signoffDay = signoffDayFor(period.period_end);
+
+    if (signoffDay.getTime() < now.getTime()) {
+      const daysLate = daysBetween(signoffDay, now);
       const res = await publishNtfy({
         topic: 'dr3-vision-system',
         title: `URGENT: bonus period STRANDED — ${period.site.name} Period ${period.period_number}`,

@@ -2,12 +2,13 @@
 // Bonus period-close cron (ADR-0019.1 §3/§6, T-204). Replaces the monthly
 // `scripts/bonus-month-close.mjs`.
 //
-// Cadence (ADR-0019.1 §3 + 2026-07-07 amendment): the close fires at 07:00 PT on
-// the PAYROLL DAY — the day AFTER `period_end` — not 17:30 on period_end itself.
+// Cadence (ADR-0019.1 §3 + 2026-07-07 amendment): the close fires at 07:00 PT the
+// day AFTER `period_end`, not 17:30 on period_end itself. That is Tuesday for the
+// 2026 calendar and Monday from 2027; sign-off stays on Tuesday (ADR-0019.8).
 // The schedule is "daily 07:00 PT", not "every other Tuesday", because cron
 // cannot express "every other Tuesday" cleanly and the underlying decision is
 // keyed off the SEEDED `bonus_pay_periods.period_end = appToday() - 1 day`
-// (Pacific) anyway. On any day that is NOT a payroll day, nothing matches
+// (Pacific) anyway. On any other day, nothing matches
 // `state = 'draft' AND period_end = yesterday`, so the fire is a clean no-op.
 // This is the daily-tick + Pacific-aware date check that ADR-0019.1 §6 /
 // "Alternatives considered" explicitly prefers over a real cron (DST-robust).
@@ -42,7 +43,7 @@ const BASE = process.env.INTERNAL_BASE_URL ?? 'http://127.0.0.1:3000';
 const TOKEN = process.env.INTERNAL_CRON_TOKEN ?? '';
 
 // Close fire time, Pacific wall clock. ADR-0019.1 (2026-07-07 amendment):
-// 07:00 PT on the payroll day (the day after period_end).
+// 07:00 PT the day after period_end.
 const FIRE_HOUR_PT = 7;
 const FIRE_MINUTE_PT = 0;
 

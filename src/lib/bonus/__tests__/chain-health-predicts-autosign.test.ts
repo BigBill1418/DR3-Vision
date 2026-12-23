@@ -103,14 +103,14 @@ const TODAY = new Date(Date.UTC(2026, 7, 18)); // Tue Aug 18 2026 — the next p
 const PERIOD_END = new Date(Date.UTC(2026, 7, 17)); // Mon Aug 17 — P17 close
 
 /** Minimal db double: one Eugene period, unsigned ops slot, plus a user table. */
-function makeDb(users: ChainHealthUser[]) {
+function makeDb(users: ChainHealthUser[], periodEnd: Date = PERIOD_END) {
   const period = {
     id: 'eu-p17',
     site_id: EUGENE,
     site: { code: 'eugene', name: 'Eugene' },
     period_number: 17,
     period_year: 2026,
-    period_end: PERIOD_END,
+    period_end: periodEnd,
     state: 'partially_signed',
     facility_signed_by_user_id: 'rick',
     ops_signed_by_user_id: null,
@@ -168,6 +168,38 @@ describe('a GREEN chain predicts a working 08:30 PT auto-override', () => {
 
     // And the payroll side-effects fire, which is what makes the 09:00 deadline.
     expect(triggerPayrollDelivery).toHaveBeenCalledWith('eu-p17');
+  });
+});
+
+describe('a period that ends on Sunday (2027 calendar)', () => {
+  const SUNDAY_END = new Date(Date.UTC(2027, 0, 3));
+  const MONDAY = new Date(Date.UTC(2027, 0, 4));
+  const TUESDAY = new Date(Date.UTC(2027, 0, 5));
+
+  it('green predicts an auto-sign on Tuesday, and nothing on Monday', async () => {
+    const chain = chainWith(LIVE_ACTOR);
+    getSignatureChain.mockResolvedValue(chain);
+    expect(
+      evaluateChainHealth({
+        siteCode: 'eugene',
+        siteName: 'Eugene',
+        chain,
+        users: ACTIVE_USERS,
+      }).status,
+    ).toBe('green');
+
+    const db = makeDb(ACTIVE_USERS, SUNDAY_END);
+    const monday = await runEscalationTier({ db, tier: 't3', now: MONDAY });
+    expect(monday.autoSigned).toBe(0);
+    const tuesday = await runEscalationTier({ db, tier: 't3', now: TUESDAY });
+    expect(tuesday.autoSigned).toBe(1);
+  });
+
+  it('red predicts the refusal page on Tuesday, and none on Monday', async () => {
+    getSignatureChain.mockResolvedValue(chainWith(DEAD_ACTOR));
+    const db = makeDb(WITH_DEAD_ACTOR, SUNDAY_END);
+    expect((await runEscalationTier({ db, tier: 't3', now: MONDAY })).actorUnavailable).toBe(0);
+    expect((await runEscalationTier({ db, tier: 't3', now: TUESDAY })).actorUnavailable).toBe(1);
   });
 });
 

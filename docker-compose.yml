@@ -450,8 +450,8 @@ services:
     # the Mar/Nov DST shifts — and on each fire POSTs the app's internal,
     # loopback-guarded escalation route
     # (`/api/internal/bonus/escalation-check?tier=<t1|t2|t3|t4>`). That route
-    # examines yesterday's-close periods (`period_end == appToday() - 1 day`,
-    # Pacific) and per still-unsigned slot:
+    # examines periods whose sign-off day (first Tuesday after `period_end`,
+    # Pacific, ADR-0019.8 Amendment 1) is today, and per still-unsigned slot:
     #   t1 → low-urgency "still unsigned" ntfy
     #   t2 → urgent ntfy listing the override-authorized humans
     #   t3 → AUTO-OVERRIDE: system-sign each unsigned slot as the chain's
@@ -462,8 +462,8 @@ services:
     #        `paid` at 09:00 PT
     #
     # Schedule note: the daemon fires DAILY at each time. ADR-0019.1's escalation
-    # is "every other Tuesday", but the route keys off the seeded `period_end`
-    # matching yesterday, so on a non-period morning no period matches and the
+    # is "every other Tuesday", but the route keys off the sign-off day of the seeded
+    # `period_end`, so on any other morning no period matches and the
     # fire is a clean no-op (daily-tick + Pacific date check, DST-robust — same
     # rationale as the period-close daemon).
     #

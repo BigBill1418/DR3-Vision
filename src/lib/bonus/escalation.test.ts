@@ -9,8 +9,8 @@
 // separately in `__tests__/bonus-escalation-cron.test.ts`).
 //
 // Scenario anchor (ADR-0019.1): "today" is Tue Jun 9, 2026; the period that
-// closed Mon Jun 8 has `period_end = 2026-06-08`. The escalation tiers examine
-// that yesterday's-close period.
+// closed Mon Jun 8 has `period_end = 2026-06-08`. The tiers examine periods whose
+// sign-off day (first Tuesday after `period_end`) is today.
 
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import type { RecordSignatureResult } from './signatures';
@@ -55,7 +55,7 @@ vi.mock('@/lib/bonus/signature-chain', () => ({
   getSignatureChain: (siteId: string, db?: unknown) => getSignatureChain(siteId, db),
 }));
 
-import { runEscalationTier, yesterdayKey, type EscalationDb } from './escalation';
+import { runEscalationTier, signoffDayFor, type EscalationDb } from './escalation';
 
 // ── Fixtures ─────────────────────────────────────────────────────────
 const TODAY = new Date(Date.UTC(2026, 5, 9)); // Tue Jun 9 2026 (Pacific "today" key)
@@ -106,16 +106,16 @@ function makeDb(): EscalationDb {
     bonusPayPeriod: {
       findMany: async (args: {
         where: {
-          // t1–t3 pass an equality Date; t4 (runDeadlineMissed) passes a range.
-          period_end: Date | { lte?: Date; lt?: Date };
+          // t1–t3 pass a bounded range; t4 (runDeadlineMissed) an open one.
+          period_end: Date | { gte?: Date; lte?: Date };
           state: { in?: string[]; not?: string };
         };
       }) => {
         const pe = args.where.period_end;
         const matchesEnd = (rowEnd: Date): boolean => {
           if (pe instanceof Date) return rowEnd.getTime() === pe.getTime();
-          if (pe.lte) return rowEnd.getTime() <= pe.lte.getTime();
-          if (pe.lt) return rowEnd.getTime() < pe.lt.getTime();
+          if (pe.gte && rowEnd.getTime() < pe.gte.getTime()) return false;
+          if (pe.lte && rowEnd.getTime() > pe.lte.getTime()) return false;
           return true;
         };
         return periods
@@ -155,10 +155,78 @@ beforeEach(() => {
   ];
 });
 
-// ── yesterdayKey ─────────────────────────────────────────────────────
-describe('yesterdayKey', () => {
-  it('steps one @db.Date day back (Tue Jun 9 → Mon Jun 8)', () => {
-    expect(yesterdayKey(TODAY).toISOString()).toBe('2026-06-08T00:00:00.000Z');
+// ── signoffDayFor ────────────────────────────────────────────────────
+const day = (iso: string) => new Date(`${iso}T00:00:00.000Z`);
+
+describe('signoffDayFor — the first Tuesday after the period ends', () => {
+  it.each([
+    ['2026-06-08', '2026-06-09', 'Monday end (2026 calendar): the next day'],
+    ['2026-12-21', '2026-12-22', 'Monday end, 2026 period 26'],
+    ['2027-01-03', '2027-01-05', 'Sunday end, 2027 period 1'],
+    ['2027-01-17', '2027-01-19', 'Sunday end, 2027 period 2'],
+    ['2027-07-04', '2027-07-06', 'Sunday end before the observed holiday Monday'],
+    ['2027-03-14', '2027-03-16', 'Sunday end on the DST change'],
+  ])('%s → %s (%s)', (end, signoff) => {
+    expect(signoffDayFor(day(end)).toISOString().slice(0, 10)).toBe(signoff);
+  });
+});
+
+// ── Periods that end on Sunday (ADR-0019.8 Amendment 1) ──────────────
+describe.each([
+  ['2027-01-03', '2027-01-04', '2027-01-05', '2027-01-06'],
+  ['2027-01-17', '2027-01-18', '2027-01-19', '2027-01-20'],
+  ['2027-07-04', '2027-07-05', '2027-07-06', '2027-07-07'],
+])('period ending Sunday %s', (end, monday, tuesday, wednesday) => {
+  const TIERS = ['t1', 't2', 't3', 't4'] as const;
+
+  beforeEach(() => {
+    periods = [pendingPeriod({ period_number: 1, period_year: 2027, period_end: day(end) })];
+    recordSignature.mockImplementation(async (opts) => {
+      const slot = (opts as { onBehalfOf: 'facility' | 'ops' }).onBehalfOf;
+      return {
+        ok: true,
+        slot,
+        state: slot === 'ops' ? 'signed' : 'partially_signed',
+        fullySigned: slot === 'ops',
+        override: true,
+        autoOverride: true,
+      };
+    });
+  });
+
+  it.each(TIERS)('%s does nothing on Monday, the day the period closes', async (tier) => {
+    const res = await runEscalationTier({ db: makeDb(), tier, now: day(monday) });
+    expect(res).toMatchObject({ periodsExamined: 0, autoSigned: 0, deadlineMissed: 0, stranded: 0 });
+    expect(publishNtfy).not.toHaveBeenCalled();
+    expect(recordSignature).not.toHaveBeenCalled();
+  });
+
+  it('t1 and t2 warn on Tuesday', async () => {
+    for (const tier of ['t1', 't2'] as const) {
+      const res = await runEscalationTier({ db: makeDb(), tier, now: day(tuesday) });
+      expect(res.ntfyPublished).toBe(1);
+    }
+    expect(ntfyCall().body).toContain('Sign before Tue 09:00 AM PT');
+  });
+
+  it('t3 auto-signs on Tuesday and sends payroll once', async () => {
+    const res = await runEscalationTier({ db: makeDb(), tier: 't3', now: day(tuesday) });
+    expect(res.autoSigned).toBe(2);
+    expect(triggerPayrollDelivery).toHaveBeenCalledTimes(1);
+  });
+
+  it('t4 on Tuesday is a missed deadline, not a stranded period', async () => {
+    const res = await runEscalationTier({ db: makeDb(), tier: 't4', now: day(tuesday) });
+    expect(res).toMatchObject({ deadlineMissed: 1, stranded: 0 });
+    expect(ntfyCall().title).toContain('payroll deadline MISSED');
+  });
+
+  it('on Wednesday t3 does not sign late and t4 reports it stranded for 1 day', async () => {
+    const t3 = await runEscalationTier({ db: makeDb(), tier: 't3', now: day(wednesday) });
+    expect(t3.autoSigned).toBe(0);
+    const t4 = await runEscalationTier({ db: makeDb(), tier: 't4', now: day(wednesday) });
+    expect(t4).toMatchObject({ deadlineMissed: 0, stranded: 1 });
+    expect(ntfyCall().body).toContain('1 day ago');
   });
 });
 
@@ -189,9 +257,8 @@ describe('t1 — 06:00 PT low-urgency warning', () => {
     expect(publishNtfy).not.toHaveBeenCalled();
   });
 
-  it('ignores periods whose period_end is not yesterday', async () => {
-    // findMany filters on period_end; an unrelated period_end yields no rows.
-    periods = [];
+  it('ignores periods whose sign-off day is not today', async () => {
+    periods = [pendingPeriod({ period_end: day('2026-05-25') })];
     const res = await runEscalationTier({ db: makeDb(), tier: 't1', now: TODAY });
     expect(res.periodsExamined).toBe(0);
     expect(publishNtfy).not.toHaveBeenCalled();
