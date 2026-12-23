@@ -53,14 +53,17 @@ describe('defaultPlaywrightRenderer — serialized by the shared Chromium gate',
     const a = defaultPlaywrightRenderer('<html>A</html>');
     const b = defaultPlaywrightRenderer('<html>B</html>');
 
+    await vi.waitFor(() => expect(h.pdfResolvers).toHaveLength(1));
     await flush();
     // A launched and is parked in pdf(); B is queued behind the gate.
     expect(h.launchCount).toBe(1);
     expect(chromiumSemaphore.pending).toBe(1);
 
     // Release A → it closes and frees the slot → B may now launch.
+    // Wait for the hand-over itself: a fixed number of ticks was too few on a busy
+    // CI runner. B's pdf() must be parked before it can be released below.
     h.pdfResolvers.shift()?.();
-    await flush();
+    await vi.waitFor(() => expect(h.pdfResolvers).toHaveLength(1));
     expect(h.launchCount).toBe(2);
     expect(h.closeCount).toBe(1);
 
