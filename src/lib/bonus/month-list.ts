@@ -19,6 +19,7 @@
 
 import { prisma } from '@/lib/prisma';
 import { loadRuleLookup, NoActiveRuleError } from '@/lib/bonus/daily-entry';
+import { payPeriodRange } from '@/lib/bonus/period-label';
 import { periodBonusCentsFor } from '@/lib/bonus/paid-units';
 import type { BonusPayPeriodState } from '@/lib/bonus/state-machine';
 import { appToday } from '@/lib/time';
@@ -29,9 +30,9 @@ import { appToday } from '@/lib/time';
 
 /**
  * The three browsing filters offered on the list page (ADR-0019 §8):
- *   - `current` — the current UTC calendar month only.
- *   - `year`    — every month in the current UTC calendar year.
- *   - `all`     — all-time, no date bound.
+ *   - `current` — periods that started this calendar month.
+ *   - `year`    — periods that started this calendar year.
+ *   - `all`     — every period that has started.
  */
 export type MonthFilter = 'current' | 'year' | 'all';
 
@@ -50,9 +51,9 @@ export type SignatureStatus = 'none' | 'partial' | 'complete';
 
 export interface MonthListRow {
   id: string;
-  /** UTC-midnight first day of the month (matches the `@db.Date` column). */
+  /** UTC-midnight first day of the period (matches the `@db.Date` column). */
   monthStart: Date;
-  /** "September 2026", en-US, rendered in UTC to match the stored calendar day. */
+  /** Pay-period dates, e.g. "Jun 9–22, 2026". */
   label: string;
   state: BonusPayPeriodState;
   /** Total payout in integer CENTS (locked total, else computed from entries). */
@@ -83,7 +84,7 @@ export interface MonthListRow {
 
 interface DateWindow {
   gte?: Date;
-  lt?: Date;
+  lt: Date;
 }
 
 /**
@@ -92,31 +93,21 @@ interface DateWindow {
  * server's UTC clock — otherwise "current month" flips a day early near month
  * boundaries for ~7mo/year. Injectable for deterministic tests. All bounds are
  * UTC-midnight so they line up with the `@db.Date` column.
+ *
+ * Every filter ends at `now`: the calendar is loaded a year ahead, and a period
+ * that has not started has no history to show (ADR-0019.8).
  */
 export function payPeriodWindow(filter: MonthFilter, now: Date = appToday()): DateWindow {
   const y = now.getUTCFullYear();
   const m = now.getUTCMonth();
+  const lt = new Date(Date.UTC(y, m, now.getUTCDate() + 1));
   if (filter === 'current') {
-    return {
-      gte: new Date(Date.UTC(y, m, 1)),
-      lt: new Date(Date.UTC(y, m + 1, 1)),
-    };
+    return { gte: new Date(Date.UTC(y, m, 1)), lt };
   }
   if (filter === 'year') {
-    return {
-      gte: new Date(Date.UTC(y, 0, 1)),
-      lt: new Date(Date.UTC(y + 1, 0, 1)),
-    };
+    return { gte: new Date(Date.UTC(y, 0, 1)), lt };
   }
-  return {}; // all-time
-}
-
-function monthLabel(d: Date): string {
-  return new Intl.DateTimeFormat('en-US', {
-    year: 'numeric',
-    month: 'long',
-    timeZone: 'UTC',
-  }).format(d);
+  return { lt }; // all-time
 }
 
 function signatureStatus(facilitySigned: boolean, opsSigned: boolean): SignatureStatus {
@@ -195,19 +186,14 @@ export async function listBonusPayPeriods(
   now: Date = appToday(),
 ): Promise<MonthListRow[]> {
   const win = payPeriodWindow(filter, now);
-  const where: { site_id: string; period_start?: { gte?: Date; lt?: Date } } = { site_id: siteId };
-  if (win.gte || win.lt) {
-    where.period_start = {};
-    if (win.gte) where.period_start.gte = win.gte;
-    if (win.lt) where.period_start.lt = win.lt;
-  }
 
   const months = await prisma.bonusPayPeriod.findMany({
-    where,
+    where: { site_id: siteId, period_start: win },
     orderBy: { period_start: 'desc' },
     select: {
       id: true,
       period_start: true,
+      period_end: true,
       state: true,
       total_payout_cents: true,
       facility_signed_by_user_id: true,
@@ -224,7 +210,7 @@ export async function listBonusPayPeriods(
     rows.push({
       id: m.id,
       monthStart: m.period_start,
-      label: monthLabel(m.period_start),
+      label: payPeriodRange(m.period_start, m.period_end),
       state: m.state as BonusPayPeriodState,
       totalPayoutCents: payout.cents,
       totalIsLocked: payout.locked,

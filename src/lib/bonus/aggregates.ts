@@ -61,7 +61,7 @@ export interface EmployeeHistory {
   isActive: boolean;
   /** Every requested month, newest first. */
   months: EmployeeMonthTotal[];
-  /** Year-to-date totals for the CURRENT calendar year (UTC). */
+  /** Totals for the payroll year numbered with the current Pacific year (ADR-0019.8). */
   ytd: { mattresses: number; daysQualified: number; bonusCents: number };
   /** Last-12-months series, OLDEST → newest, for the bar list. */
   last12: EmployeeMonthTotal[];
@@ -145,7 +145,7 @@ function accumulate(
 
 /**
  * Cross-month history for a single Woodland employee: per-month totals (newest
- * first), year-to-date totals (current UTC calendar year), and a last-12-months
+ * first), year-to-date totals (current payroll year), and a last-12-months
  * series (oldest → newest) for the bar list.
  *
  * Site-scoped: the employee is looked up under `siteId`, so a manager can never
@@ -176,6 +176,7 @@ export async function employeeHistory(
     select: {
       id: true,
       period_number: true,
+      period_year: true,
       period_start: true,
       period_end: true,
       state: true,
@@ -211,6 +212,10 @@ export async function employeeHistory(
   // first seeded rule and fall back to the site's earliest rule instead of
   // 500-ing the history page. Live entries resolve strictly to their own window.
   const ruleFor = await loadHistoricalRuleLookup(siteId);
+  // Payroll year (ADR-0019.8), numbered with the current Pacific calendar year,
+  // not the server's UTC year.
+  const thisYear = appCurrentYear();
+  const ytd = emptyRollup();
   const allMonthTotals: EmployeeMonthTotal[] = [];
   for (const m of months) {
     const monthEntries = entriesByMonth.get(m.id) ?? [];
@@ -218,6 +223,11 @@ export async function employeeHistory(
     const acc = emptyRollup();
     for (const e of monthEntries) {
       accumulate(acc, e.mattress_count, e.saves, ruleFor(e.entry_date));
+    }
+    if (m.period_year === thisYear) {
+      ytd.mattresses += acc.mattresses;
+      ytd.daysQualified += acc.daysQualified;
+      ytd.bonusCents += acc.bonusCents;
     }
     allMonthTotals.push({
       monthId: m.id,
@@ -234,19 +244,6 @@ export async function employeeHistory(
   // allMonthTotals is newest-first (months query was desc).
 
   const displayMonths = allMonthTotals.slice(0, monthsBack);
-
-  // YTD: current Pacific calendar year (not the server's UTC year — they differ
-  // for the first hours of Jan 1 Pacific, which are still Dec 31 in UTC's eyes
-  // inverted; using Pacific keeps YTD aligned with how the facilities count).
-  const thisYear = appCurrentYear();
-  const ytd = emptyRollup();
-  for (const mt of allMonthTotals) {
-    if (mt.monthStart.getUTCFullYear() === thisYear) {
-      ytd.mattresses += mt.mattresses;
-      ytd.daysQualified += mt.daysQualified;
-      ytd.bonusCents += mt.bonusCents;
-    }
-  }
 
   // last-12: newest 12, re-ordered oldest → newest for a left-to-right bar list.
   const last12 = allMonthTotals.slice(0, 12).slice().reverse();
@@ -267,26 +264,29 @@ export async function employeeHistory(
 // annualTotals — all employees, one year
 // ────────────────────────────────────────────────────────────────────
 
+/** The site's pay periods numbered in payroll year `year`, oldest first. */
+function payrollYearPeriods(siteId: string, year: number) {
+  return prisma.bonusPayPeriod.findMany({
+    where: { site_id: siteId, period_year: year },
+    orderBy: { period_start: 'asc' },
+    select: { id: true, period_start: true, period_end: true },
+  });
+}
+
 /**
- * Per-employee year-to-date totals for `year` (UTC calendar year), Woodland-
- * scoped. Includes any employee with at least one keyed entry in the year — even
- * a since-deactivated processor, whose bonus still belongs on that year's report.
+ * Per-employee totals for PAYROLL year `year` (`period_year`, ADR-0019.8), so
+ * period 1 counts in its own year although it starts in December. Site-scoped.
+ * Includes any employee with at least one keyed entry in the year — even a
+ * since-deactivated processor, whose bonus still belongs on that year's report.
  * Rows are sorted by current display name. Each month's bonus uses that month's
  * effective rule (CLAUDE.md hard rule #3).
  */
 export async function annualTotals(siteId: string, year: number): Promise<AnnualEmployeeRow[]> {
-  const yearStart = new Date(Date.UTC(year, 0, 1));
-  const yearEnd = new Date(Date.UTC(year + 1, 0, 1)); // exclusive
-
-  const months = await prisma.bonusPayPeriod.findMany({
-    where: { site_id: siteId, period_start: { gte: yearStart, lt: yearEnd } },
-    select: { id: true, period_start: true },
-  });
-  const monthStartById = new Map(months.map((m) => [m.id, m.period_start]));
-  if (months.length === 0) return [];
+  const periods = await payrollYearPeriods(siteId, year);
+  if (periods.length === 0) return [];
 
   const entries = await prisma.bonusDailyEntry.findMany({
-    where: { bonus_pay_period_id: { in: [...monthStartById.keys()] } },
+    where: { bonus_pay_period_id: { in: periods.map((p) => p.id) } },
     select: {
       bonus_employee_id: true,
       bonus_pay_period_id: true,
@@ -300,7 +300,6 @@ export async function annualTotals(siteId: string, year: number): Promise<Annual
   const ruleFor = await loadHistoricalRuleLookup(siteId);
   const byEmployee = new Map<string, Rollup>();
   for (const e of entries) {
-    if (!monthStartById.has(e.bonus_pay_period_id)) continue;
     const acc = byEmployee.get(e.bonus_employee_id) ?? emptyRollup();
     accumulate(acc, e.mattress_count.toNumber(), e.saves.toNumber(), ruleFor(e.entry_date));
     byEmployee.set(e.bonus_employee_id, acc);
@@ -338,8 +337,9 @@ export async function annualTotals(siteId: string, year: number): Promise<Annual
 
 /**
  * Sum of reporting-only production adjustments (ADR-0032) whose `entry_date`
- * falls in calendar `year` (UTC), site-scoped. This is a PRODUCTION-QUANTITY
- * figure only: it is added to the annual mattress (units) total so the
+ * falls inside payroll year `year`, first period start through last period end
+ * (the same year {@link annualTotals} uses, ADR-0019.8), site-scoped. This is a
+ * PRODUCTION-QUANTITY figure only: it is added to the annual mattress (units) total so the
  * year-over-year production comparison reflects the operator's true paper
  * figures. It is NEVER added to any bonus-dollar total — these adjustments live
  * in `bonus_reporting_adjustments`, which no bonus-dollar path queries, so the
@@ -349,10 +349,13 @@ export async function annualTotals(siteId: string, year: number): Promise<Annual
  * the year.
  */
 export async function annualAdjustmentUnits(siteId: string, year: number): Promise<number> {
-  const yearStart = new Date(Date.UTC(year, 0, 1));
-  const yearEnd = new Date(Date.UTC(year + 1, 0, 1)); // exclusive
+  const periods = await payrollYearPeriods(siteId, year);
+  const first = periods[0];
+  const last = periods[periods.length - 1];
+  if (!first || !last) return 0;
+  const dayAfter = new Date(last.period_end.getTime() + 86_400_000); // @db.Date key, no DST
   const rows = await prisma.bonusReportingAdjustment.findMany({
-    where: { site_id: siteId, entry_date: { gte: yearStart, lt: yearEnd } },
+    where: { site_id: siteId, entry_date: { gte: first.period_start, lt: dayAfter } },
     select: { units: true },
   });
   let sum = 0;

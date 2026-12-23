@@ -3,7 +3,7 @@
 // DB-free: mocks `@/lib/prisma` with in-memory Maps and drives the REAL
 // `aggregates.ts`. Covers the acceptance criteria:
 //   - employeeHistory monthly rollup math == calculator, per-month rule
-//   - YTD sums (current UTC calendar year only)
+//   - YTD sums (current payroll year only, ADR-0019.8)
 //   - last-12-months series ordered oldest → newest
 //   - rename display: CURRENT name + previousNames surfaced (ADR-0019 §9b)
 //   - site scoping: a non-Woodland employee resolves to null
@@ -24,6 +24,7 @@ interface MockMonth {
   id: string;
   site_id: string;
   period_number: number;
+  period_year: number;
   period_start: Date;
   period_end: Date;
   state: string;
@@ -89,7 +90,7 @@ function addMonth(
   year: number,
   monthIndex0: number,
   state = 'paid',
-  opts: { day?: number; period_number?: number; period_end?: Date } = {},
+  opts: { day?: number; period_number?: number; period_year?: number; period_end?: Date } = {},
 ): MockMonth {
   const startDay = opts.day ?? 1;
   const period_start = new Date(Date.UTC(year, monthIndex0, startDay));
@@ -98,6 +99,7 @@ function addMonth(
     id: `month-${++idCounter}`,
     site_id: WOODLAND,
     period_number: opts.period_number ?? idCounter,
+    period_year: opts.period_year ?? year,
     period_start,
     period_end,
     state,
@@ -185,6 +187,7 @@ vi.mock('@/lib/prisma', () => {
       } = {}) => {
         let out = [...monthStore.values()].filter((m) => {
           if ('site_id' in where && m.site_id !== where['site_id']) return false;
+          if ('period_year' in where && m.period_year !== where['period_year']) return false;
           if ('period_start' in where) {
             const range = where['period_start'] as { gte?: Date; lt?: Date };
             if (range.gte && m.period_start.getTime() < range.gte.getTime()) return false;
@@ -512,6 +515,77 @@ describe('annualTotals', () => {
   });
 });
 
+// ADR-0019.8 (Bill, 2026-12-23): annual figures count by payroll year.
+describe('payroll year (ADR-0019.8)', () => {
+  const utc = (y: number, m: number, d: number) => new Date(Date.UTC(y, m, d));
+  // Real calendar boundaries. Period 1 of each year starts in the previous December.
+  function boundaryPeriods() {
+    const p26of25 = addMonth(2025, 11, 'historical_imported', {
+      day: 9,
+      period_number: 26,
+      period_year: 2025,
+    });
+    const p1of26 = addMonth(2025, 11, 'historical_imported', {
+      day: 23,
+      period_number: 1,
+      period_year: 2026,
+      period_end: utc(2026, 0, 5),
+    });
+    const p26of26 = addMonth(2026, 11, 'paid', { day: 8, period_number: 26, period_year: 2026 });
+    const p1of27 = addMonth(2026, 11, 'draft', {
+      day: 22,
+      period_number: 1,
+      period_year: 2027,
+      period_end: utc(2027, 0, 3),
+    });
+    addEmp('emp-amy', 'Amy');
+    // Distinct powers of two, so any missing or doubled period changes the sum.
+    addEntry(p26of25.id, 'emp-amy', 10, 1);
+    addEntry(p1of26.id, 'emp-amy', 24, 2);
+    addEntry(p26of26.id, 'emp-amy', 10, 4);
+    addEntry(p1of27.id, 'emp-amy', 23, 8);
+  }
+
+  it('counts period 1 in its payroll year, each period exactly once', async () => {
+    boundaryPeriods();
+    const units = async (y: number) => (await annualTotals(WOODLAND, y))[0]?.mattresses ?? 0;
+    expect(await units(2025)).toBe(1);
+    expect(await units(2026)).toBe(2 + 4);
+    expect(await units(2027)).toBe(8);
+    expect((await units(2024)) + (await units(2028))).toBe(0);
+  });
+
+  it('counts a production adjustment in the payroll year whose periods contain its day', async () => {
+    boundaryPeriods();
+    addAdjustment(WOODLAND, utc(2025, 11, 22), 1); // last day of 2025 P26
+    addAdjustment(WOODLAND, utc(2025, 11, 23), 2); // first day of 2026 P1
+    addAdjustment(WOODLAND, utc(2026, 11, 21), 4); // last day of 2026 P26
+    addAdjustment(WOODLAND, utc(2026, 11, 22), 8); // first day of 2027 P1
+    expect(await annualAdjustmentUnits(WOODLAND, 2025)).toBe(1);
+    expect(await annualAdjustmentUnits(WOODLAND, 2026)).toBe(2 + 4);
+    expect(await annualAdjustmentUnits(WOODLAND, 2027)).toBe(8);
+  });
+
+  it('year-to-date uses the payroll year too', async () => {
+    const p1 = addMonth(THIS_YEAR - 1, 11, 'paid', {
+      day: 23,
+      period_number: 1,
+      period_year: THIS_YEAR,
+    });
+    const nextP1 = addMonth(THIS_YEAR, 11, 'draft', {
+      day: 22,
+      period_number: 1,
+      period_year: THIS_YEAR + 1,
+    });
+    addEmp('emp-amy', 'Amy');
+    addEntry(p1.id, 'emp-amy', 24, 60);
+    addEntry(nextP1.id, 'emp-amy', 23, 70);
+    const h = (await employeeHistory(WOODLAND, 'emp-amy'))!;
+    expect(h.months).toHaveLength(2);
+    expect(h.ytd.mattresses).toBe(60);
+  });
+});
+
 describe('csvForAnnual', () => {
   it('emits the expected header columns and a dollar string', () => {
     const rows: AnnualEmployeeRow[] = [
@@ -580,6 +654,7 @@ describe('csvForAnnual', () => {
 
 describe('annualAdjustmentUnits', () => {
   it('sums signed adjustments whose entry_date is in the year, site-scoped', async () => {
+    addMonth(THIS_YEAR, 5);
     // Net the operator's five June corrections: -4 +13 +694 +653 +451 = +1807.
     addAdjustment(WOODLAND, new Date(Date.UTC(THIS_YEAR, 5, 1)), -4);
     addAdjustment(WOODLAND, new Date(Date.UTC(THIS_YEAR, 5, 2)), 13);

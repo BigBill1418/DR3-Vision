@@ -200,9 +200,9 @@ export interface PeriodTitleInput {
   siteName: string; // raw sites.name (may carry the "DR3 " prefix)
   periodNumber: number;
   periodYear: number;
-  periodStart: Date; // @db.Date Tuesday
-  periodEnd: Date; // @db.Date Monday
-  payDate: Date; // @db.Date Friday
+  periodStart: Date; // @db.Date
+  periodEnd: Date; // @db.Date
+  payDate: Date; // @db.Date
 }
 
 export interface PeriodTitle {

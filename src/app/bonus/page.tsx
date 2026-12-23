@@ -31,26 +31,11 @@ import {
   parseSiteCode,
   BONUS_SITE_COOKIE,
 } from '@/lib/bonus/access';
+import { payPeriodRange } from '@/lib/bonus/period-label';
 import { getDailyGrid, NoOpenPayPeriodError } from '@/lib/bonus/daily-entry';
 import { appToday, appTodayISO, dayKeyUTCFromISO, dayISO, pacificDateLabel } from '@/lib/time';
 
-/**
- * Compact pay-period date range for the @db.Date window keys (UTC-midnight), e.g.
- * "Jun 9–22, 2026" (same month) or "Dec 30, 2025 – Jan 12, 2026" (spanning). The
- * keys are calendar-day anchors, so they're formatted in UTC to avoid a TZ shift.
- */
-function payPeriodRange(start: Date, end: Date): string {
-  const md = (d: Date) =>
-    new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' }).format(d);
-  const year = end.getUTCFullYear();
-  if (
-    start.getUTCFullYear() === end.getUTCFullYear() &&
-    start.getUTCMonth() === end.getUTCMonth()
-  ) {
-    return `${md(start)}–${end.getUTCDate()}, ${year}`;
-  }
-  return `${md(start)}, ${start.getUTCFullYear()} – ${md(end)}, ${year}`;
-}
+import { NoOpenPeriodPage } from './NoOpenPeriodPage';
 import { DailyEntryGrid, type GridRowProps } from './DailyEntryGrid';
 import { BonusDatePicker } from './BonusDatePicker';
 import { CloseMonthButton } from './CloseMonthButton';
@@ -163,7 +148,7 @@ export default async function BonusDailyEntryPage({
     grid = await getDailyGrid(gate.ctx.siteId, appToday());
   } catch (e) {
     if (e instanceof NoOpenPayPeriodError) {
-      return <NoOpenPeriodPage date={dayISO(appToday())} isAdmin={gate.ctx.isAdmin} />;
+      return <NoOpenPeriodPage date={dayISO(appToday())} />;
     }
     throw e;
   }
@@ -176,7 +161,7 @@ export default async function BonusDailyEntryPage({
       // No seeded pay period covers the chosen day (ADR-0019.1) — only reachable
       // for an admin, who alone can resolve outside the current period window.
       if (e instanceof NoOpenPayPeriodError) {
-        return <NoOpenPeriodPage date={dayISO(entryDate)} isAdmin={gate.ctx.isAdmin} />;
+        return <NoOpenPeriodPage date={dayISO(entryDate)} />;
       }
       throw e;
     }
@@ -281,19 +266,6 @@ export default async function BonusDailyEntryPage({
           </footer>
         )}
       </div>
-    </main>
-  );
-}
-
-function NoOpenPeriodPage({ date, isAdmin }: { date: string; isAdmin: boolean }) {
-  return (
-    <main className="flex min-h-screen flex-col items-center justify-center bg-dr3-space px-6 text-center text-dr3-mist">
-      <h1 className="text-2xl font-semibold">No open pay period</h1>
-      <p className="mt-2 max-w-md text-dr3-mist-dim">
-        There is no bonus pay period that covers {date}. Pay periods are pre-scheduled; pick a date
-        inside a scheduled period.
-        {isAdmin ? ' Use the date picker on a covered day to backfill entries.' : ''}
-      </p>
     </main>
   );
 }

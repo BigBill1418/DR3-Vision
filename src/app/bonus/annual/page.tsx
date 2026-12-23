@@ -4,8 +4,8 @@
 // 403 → render the forbidden surface in-place (Rick / operators land here). The
 // page never trusts middleware alone (CLAUDE.md hard rule #6).
 //
-// Per-employee year-to-date totals for a selectable year (?year=YYYY, default
-// current UTC year). Each employee links to their cross-month detail page. A CSV
+// Per-employee totals for a selectable payroll year (?year=YYYY, default current
+// Pacific year; ADR-0019.8). Each employee links to their cross-month detail page. A CSV
 // export button hits GET /api/bonus/annual/export (same gate) for the displayed
 // year. Names follow ADR-0019 §9b: current name + a "previously known as" badge.
 
@@ -70,8 +70,9 @@ export default async function BonusAnnualPage({ searchParams }: { searchParams: 
           </Link>
           <h1 className="text-3xl font-bold tracking-tight">Annual Bonus Aggregate</h1>
           <p className="text-sm text-dr3-mist-dim">
-            {gate.ctx.siteName} per-processor totals for the calendar year. Each month uses the
-            bonus rule effective that month; figures match the daily grid and the signed PDF.
+            {gate.ctx.siteName} per-processor totals for the payroll year: pay periods 1 to 26 of
+            that year. Period 1 starts in the last days of December. Each day uses the bonus rule in
+            effect that day; figures match the daily grid and the signed PDF.
           </p>
         </header>
 

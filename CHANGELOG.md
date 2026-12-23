@@ -9,6 +9,25 @@ the Pacific day the work happened, not by the commit stamp. (Two 2026-08-10
 entries were briefly headed 2026-08-11 for exactly this reason; corrected
 2026-08-10.)
 
+## 2026-12-23 (PST) — Bonus: 2027 pay calendar, clearer period names (ADR-0019.8)
+
+- From 2026-12-22 both sites got "No open pay period" because the hand-loaded calendar ended 2026-12-21. The 2027
+  Paycom calendar was loaded directly on production at about 00:45 PT on 2026-12-23: one 13-day period
+  (2026-12-22 to 2027-01-03), then 14-day Monday to Sunday periods, 26 per site. Migration
+  `20260872_adr0019_8_pay_periods_2027` is the same SQL and does nothing where the rows exist. The seed loads both
+  years (156 periods with 2025).
+- Payroll email subject, body and attachment, and the PDF download, name the period by number, payroll year and
+  dates. By start month, 2027 period 1 and 2026 period 26 were both "2026-12".
+- Signature-request emails, the period history list and the period page show the period dates.
+- Annual bonus totals (page, CSV export, processor year-to-date) count by payroll year, decided by Bill 2026-12-23.
+  2026 period 1 (2025-12-23 to 2026-01-05) moves from the 2025 totals into 2026, 2025 period 1 moves from 2024 into
+  2025, and 2027 period 1 counts in 2027. Computed live; no stored report changes.
+- Period history leaves out periods that have not started.
+- The "No open pay period" page says the pay calendar needs updating and to contact Bill Barnard; it no longer asks
+  for a date it gives no way to pick. OPEN-ITEMS 0.NM.
+- `payroll-delivery.test.ts` waits for each background delivery to end. A fixed 20 ms sleep let a slow one run into
+  the next test, which failed at random on a busy runner. Test only.
+
 ## 2026-12-20 (PST) — GlitchTip carries no transactions (ADR-0022 Amendment 4)
 
 - `src/lib/observability/sentry.ts`: the browser and server Sentry options no longer set `tracesSampleRate: 0`.

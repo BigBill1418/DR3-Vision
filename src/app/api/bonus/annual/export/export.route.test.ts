@@ -34,7 +34,9 @@ const THIS_YEAR = new Date().getUTCFullYear();
 interface MockMonth {
   id: string;
   site_id: string;
+  period_year: number;
   period_start: Date;
+  period_end: Date;
 }
 interface MockEmployee {
   id: string;
@@ -88,6 +90,7 @@ vi.mock('@/lib/prisma', () => {
     findMany: vi.fn(async ({ where = {} }: { where?: Record<string, unknown> } = {}) => {
       return [...monthStore.values()]
         .filter((m) => !('site_id' in where) || m.site_id === where['site_id'])
+        .filter((m) => !('period_year' in where) || m.period_year === where['period_year'])
         .filter((m) => {
           if (!('period_start' in where)) return true;
           const range = where['period_start'] as { gte?: Date; lt?: Date };
@@ -95,6 +98,7 @@ vi.mock('@/lib/prisma', () => {
           if (range.lt && m.period_start.getTime() >= range.lt.getTime()) return false;
           return true;
         })
+        .sort((a, b) => a.period_start.getTime() - b.period_start.getTime())
         .map((m) => ({ ...m }));
     }),
   };
@@ -157,7 +161,9 @@ vi.mock('@/lib/prisma', () => {
   };
 });
 
+import { renderToStaticMarkup } from 'react-dom/server';
 import { GET } from '@/app/api/bonus/annual/export/route';
+import BonusAnnualPage from '@/app/bonus/annual/page';
 
 function req(year = THIS_YEAR): Request {
   return new Request(`https://x/api/bonus/annual/export?year=${year}`);
@@ -175,7 +181,9 @@ function seed(): void {
   const may: MockMonth = {
     id: 'm-may',
     site_id: WOODLAND,
+    period_year: THIS_YEAR,
     period_start: new Date(Date.UTC(THIS_YEAR, 4, 1)),
+    period_end: new Date(Date.UTC(THIS_YEAR, 5, 14)),
   };
   monthStore.set(may.id, may);
   empStore.set('emp-amy', {
@@ -263,5 +271,46 @@ describe('GET /api/bonus/annual/export', () => {
     expect(lines[lines.length - 1]).toBe(
       '"Reporting adjustment (ADR-0032, production-only)",,—,1807,0,0.00',
     );
+  });
+
+  it('agrees with the annual page, by payroll year (ADR-0019.8)', async () => {
+    seed();
+    const lastYear = THIS_YEAR - 1;
+    // Period 1 of this payroll year, starting last December.
+    monthStore.set('m-p1', {
+      id: 'm-p1',
+      site_id: WOODLAND,
+      period_year: THIS_YEAR,
+      period_start: new Date(Date.UTC(lastYear, 11, 23)),
+      period_end: new Date(Date.UTC(THIS_YEAR, 0, 5)),
+    });
+    entries.push({
+      bonus_employee_id: 'emp-amy',
+      bonus_pay_period_id: 'm-p1',
+      mattress_count: toDec(70),
+      saves: toDec(0),
+    });
+    adjustments.push({
+      site_id: WOODLAND,
+      entry_date: new Date(Date.UTC(lastYear, 11, 24)),
+      units: 5,
+    });
+    mockSession = { user: { id: 'u-jan', role: 'manager', primary_site_id: WOODLAND } };
+
+    const page = async (year: number) =>
+      renderToStaticMarkup(
+        await BonusAnnualPage({ searchParams: Promise.resolve({ year: String(year) }) }),
+      );
+    // 60 + 70 mattresses + 5 adjustment units; $5.00 + $10.00.
+    const csv = (await (await GET(req())).text()).trim().split('\n');
+    expect(csv[1]).toBe('Amy,,yes,130,2,15.00');
+    expect(csv[2]).toContain(',5,0,0.00');
+    const html = await page(THIS_YEAR);
+    expect(html).toContain('>$15.00<');
+    expect(html).toContain('>135<');
+
+    // Nothing of period 1 is left in the previous year, on either surface.
+    expect((await (await GET(req(lastYear))).text()).trim().split('\n')).toHaveLength(1);
+    expect(await page(lastYear)).toContain(`No bonus entries recorded for ${lastYear}`);
   });
 });

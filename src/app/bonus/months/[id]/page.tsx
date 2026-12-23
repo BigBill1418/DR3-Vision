@@ -20,6 +20,7 @@ import { loadRuleBook } from '@/lib/bonus/daily-entry';
 import { ruleLookup } from '@/lib/bonus/rule-book';
 import { formatCents } from '@/lib/bonus/calculator';
 import { dailyBonusCentsFor } from '@/lib/bonus/paid-units';
+import { payPeriodRange } from '@/lib/bonus/period-label';
 import { naturalSlotFor, canOverrideSlot } from '@/lib/bonus/signatures';
 import { resolveSlotSignerNames } from '@/lib/bonus/signer-names';
 import { SignaturePanel, type SignerSlot } from './SignaturePanel';
@@ -36,14 +37,6 @@ const STATE_LABEL: Record<string, string> = {
   paid: 'Paid',
   amended: 'Amended',
 };
-
-function monthLabel(d: Date): string {
-  return new Intl.DateTimeFormat('en-US', {
-    year: 'numeric',
-    month: 'long',
-    timeZone: 'UTC',
-  }).format(d);
-}
 
 /** Render a signature timestamp in Pacific (operator's wall clock). */
 function signedAtLabel(d: Date): string {
@@ -289,7 +282,7 @@ export default async function BonusMonthDetailPage({
             ← Back to bonus entry
           </Link>
           <h1 className="text-3xl font-bold tracking-tight">
-            {monthLabel(month.period_start)} bonus
+            {payPeriodRange(month.period_start, month.period_end)} bonus
           </h1>
           <p className="text-sm text-dr3-mist-dim">
             {ctx.siteName} ·{' '}
