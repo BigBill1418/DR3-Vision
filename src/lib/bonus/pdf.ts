@@ -134,10 +134,16 @@ export async function generateBonusPdf(monthId: string): Promise<GenerateBonusPd
       }),
     );
 
-    await prisma.bonusPayPeriod.update({
-      where: { id: monthId },
+    // Only for the version that was rendered: if the period was unlocked meanwhile,
+    // this file is the old report and must not become the current one. The send is
+    // refused by the same check in `claimDeliveryAttempt` (ADR-0117).
+    const { count } = await prisma.bonusPayPeriod.updateMany({
+      where: { id: monthId, amended_at: month.amended_at },
       data: { pdf_storage_key: storageKey, pdf_generated_at: new Date() },
     });
+    if (count === 0) {
+      log.warn({ monthId, storageKey }, 'bonus pdf not recorded: period was reopened meanwhile');
+    }
 
     r2UploadSuccess.inc({ kind: 'bonus_pdf', outcome: 'success' });
     log.info({ monthId, storageKey }, 'bonus pdf generated and uploaded');
